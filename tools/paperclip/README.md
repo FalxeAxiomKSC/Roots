@@ -21,15 +21,16 @@ Commands are for PowerShell on the PC that runs Docker, in the folder holding th
    `container-settings.json` to `E:\paperclip\data\.claude\settings.json`. If that settings file already
    exists, merge the `hooks` section into it instead.
 4. **Start Paperclip:** `docker start paperclip`. Nothing should run by itself.
-5. **Sign in to Claude inside the container.** Only the owner can do this. The blank key matters: the
-   container has an API key set, and this keeps the sign-in on the plan.
+5. **Sign in to Claude inside the container.** Only the owner can do this, with their own Claude plan. The blank
+   key matters: the container has an API key set, and this keeps the sign-in on the plan.
    ```powershell
-   docker exec -it -u node -e ANTHROPIC_API_KEY= paperclip claude auth login
-   docker exec -u node -e ANTHROPIC_API_KEY= paperclip claude auth status
+   docker exec -it -u node -e ANTHROPIC_API_KEY= paperclip claude auth login --claudeai
+   docker exec -u node -e ANTHROPIC_API_KEY= paperclip claude auth status --text
    ```
-6. **Give each task its own worktree.** Turn on isolated workspaces in Paperclip's experimental settings, then on
-   the project choose isolated workspaces from `main`. File locks cannot stop one agent switching the branch
-   under another; separate worktrees do.
+   It also works away from the PC: the command prints a claude.ai link and waits for a code on standard input.
+   Open the link on a phone, sign in, and give the one-time code to that same waiting command.
+6. **Give each task its own worktree** with `use-worktrees.sql`, run the same way as step 2. File locks cannot stop
+   one agent switching the branch under another; separate worktrees do.
 7. **Test one agent.** Resume only Cairn Builder and give it a small task that edits and commits a file without
    pushing. Check the commit itself, that the run's billing type is `subscription_included`, and that the
    lock hook ran without errors.
