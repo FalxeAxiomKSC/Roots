@@ -12,7 +12,7 @@ Commands are for PowerShell, in the kit folder.
    $secret = -join ((1..40) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
    [IO.File]::WriteAllText("$PWD\.env", "PAPERCLIP_IMAGE=$image`nSECRET=$secret`n")
    ```
-3. **Load the company, asleep.** `docker compose run --rm set-up`
+3. **Load the company, asleep.** `docker compose build`, then `docker compose run --rm set-up`
 4. **Open Paperclip.** `docker compose up -d`, then `docker compose logs paperclip` shows a `board-claim` link. Open it on
    the PC, make your account, and claim the company. Use `localhost:3100` if the link shows another address.
 5. **Sign in to Claude, on your plan.**

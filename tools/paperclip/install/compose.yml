@@ -1,7 +1,11 @@
 # The company's own Paperclip. Its container has no road to the internet except through "way-out".
 name: roots
 x-paperclip: &paperclip
-  image: ${PAPERCLIP_IMAGE:?set PAPERCLIP_IMAGE in .env}
+  image: roots-paperclip
+  build: # the Paperclip image the PC already has, with a current Claude
+    dockerfile_inline: |
+      FROM ${PAPERCLIP_IMAGE:?set PAPERCLIP_IMAGE in .env}
+      RUN npm install --global --omit=dev @anthropic-ai/claude-code@latest
   networks: [inside]
   environment: &env
     PAPERCLIP_HOME: /paperclip
@@ -22,7 +26,7 @@ x-paperclip: &paperclip
     - ./rules:/rules:ro
 services:
   way-out:
-    image: ${PAPERCLIP_IMAGE}
+    image: roots-paperclip
     entrypoint: ["node", "/rules/paperclip/way-out/way-out.mjs", "/sites.json", "/data"]
     user: node
     working_dir: /
