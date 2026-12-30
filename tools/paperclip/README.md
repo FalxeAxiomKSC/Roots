@@ -48,3 +48,30 @@ To go back, stop `paperclip` and run `undo-switch.sql`. The agents return to the
   container, and pushing to GitHub. Step 7 covers the first three.
 
 Paperclip records plan usage as $0, so **its budgets will not stop these agents.** The timers and per-run limits do.
+
+## Keeping within the plan: `plan-gate/`
+
+Paperclip shows plan usage but does not hold agents back. Set `plan-gate/gate.mjs` as each agent's `command` and it
+stands in front of `claude`:
+
+- It starts an agent only while the 5-hour limit is under 75% used and the week under 85%, which leaves the owner room.
+- Otherwise the wake waits and goes on by itself after the reset. No wake is lost.
+- At most three agents run together (`ROOTS_MAX_RUNNING`), and one at a time from 60% used.
+- If the plan cannot be read, or an API key is set, nothing starts.
+- An agent woken for a task that still waits for another task is not started.
+
+It needs `../usage-guard/usage_check.py` at the same relative place, and Python 3, which Paperclip's image has.
+One reading is shared for five minutes. Each reading is a very small Claude request.
+
+## Company rules: `company-rules/`
+
+A Paperclip plugin. When an agent finishes a task, its supervisor is woken; Paperclip itself wakes only the owner of
+a parent task. When an approval is waiting, it sends a short alert with no company details to `pushUrl`, if one is set.
+Paperclip lets plugins reach public addresses only, so an alert service on the home network will not work.
+
+Install by local path. The folder needs `node_modules/@paperclipai/plugin-sdk`, linked to `packages/plugins/sdk`.
+
+Tests: `node --test plan-gate/gate.test.mjs company-rules/rules.test.mjs`
+
+Both were also tried in a running Paperclip 0.3.1 with stand-in agents: at 90% used five wakes waited, and all five
+finished after the reset. **Not tried:** a real phone alert, and the owner's PC.

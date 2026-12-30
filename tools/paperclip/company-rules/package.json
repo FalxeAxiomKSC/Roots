@@ -1,0 +1,8 @@
+{
+  "name": "roots-company-rules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "paperclipPlugin": { "manifest": "./src/manifest.js", "worker": "./src/worker.js" },
+  "peerDependencies": { "@paperclipai/plugin-sdk": "*" }
+}

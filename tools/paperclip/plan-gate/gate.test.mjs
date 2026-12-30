@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const GATE = new URL('./gate.mjs', import.meta.url).pathname;
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// A stand-in for claude notes when it starts and ends; a stand-in reader prints a plan reading.
+function setup({ fiveHour = 0.1, week = 0.2, reader = true, workMs = 0 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-'));
+  const claude = join(dir, 'claude.mjs');
+  writeFileSync(claude, `#!/usr/bin/env node
+import { appendFileSync } from 'node:fs';
+let text = ''; if (process.argv.includes('-p')) for await (const part of process.stdin) text += part;
+appendFileSync('${dir}/ran', 'start ' + text + '\\n');
+await new Promise((done) => setTimeout(done, ${workMs}));
+appendFileSync('${dir}/ran', 'end\\n'); process.exit(Number(process.env.EXIT_WITH || 0));
+`, { mode: 0o755 });
+  const readerFile = join(dir, 'reader.mjs');
+  writeFileSync(readerFile, `#!/usr/bin/env node
+import { appendFileSync, readFileSync } from 'node:fs';
+appendFileSync('${dir}/reads', 'x'); process.stdout.write(readFileSync('${dir}/now', 'utf8'));
+`, { mode: 0o755 });
+  const now = (five, wk = week, resetsAt) =>
+    writeFileSync(join(dir, 'now'), JSON.stringify({ fiveHour: five, week: wk, resetsAt }));
+  now(fiveHour);
+  mkdirSync(join(dir, 'state'));
+  const env = {
+    PATH: process.env.PATH, ROOTS_CLAUDE: claude, ROOTS_STATE_DIR: join(dir, 'state'),
+    ROOTS_PLAN_READER: reader ? readerFile : join(dir, 'missing'), ROOTS_POLL_MS: '100', ROOTS_FRESH_MS: '50',
+  };
+  const run = (args = ['-p'], extra = {}, input = 'hello') => {
+    const child = spawn(process.execPath, [GATE, ...args], { env: { ...env, ...extra } });
+    child.said = ''; child.out = '';
+    child.stderr.on('data', (d) => { child.said += d; });
+    child.stdout.on('data', (d) => { child.out += d; });
+    child.code = new Promise((done) => child.on('close', done));
+    child.stdin.on('error', () => {}); child.stdin.end(input);
+    return child;
+  };
+  const ran = () => (existsSync(join(dir, 'ran')) ? readFileSync(join(dir, 'ran'), 'utf8') : '');
+  const reads = () => (existsSync(join(dir, 'reads')) ? readFileSync(join(dir, 'reads'), 'utf8').length : 0);
+  return { run, ran, reads, now };
+}
+
+test('with room, claude runs with its input and its exit code comes back', async () => {
+  const t = setup();
+  assert.equal(await t.run(['-p'], { EXIT_WITH: '3' }).code, 3);
+  assert.match(t.ran(), /start hello/);
+});
+
+for (const [name, five, week] of [['five-hour window', 0.75, 0.1], ['week', 0.1, 0.85]]) {
+  test(`a full ${name} holds the wake, and it goes on by itself when there is room`, async () => {
+    const t = setup({ fiveHour: five, week });
+    const child = t.run();
+    await wait(700);
+    assert.equal(t.ran(), '');
+    assert.match(child.said, /waiting/);
+    t.now(0.1, 0.1);
+    assert.equal(await child.code, 0);
+    assert.match(t.ran(), /start hello/);
+  });
+}
+
+test('when the plan cannot be read, nothing starts', async () => {
+  const t = setup({ reader: false });
+  const child = t.run();
+  await wait(600);
+  assert.equal(t.ran(), '');
+  assert.match(child.said, /cannot be read/);
+  child.kill(); await child.code;
+});
+
+test('a held wake can be cancelled', async () => {
+  const t = setup({ fiveHour: 0.9 });
+  const child = t.run();
+  await wait(500);
+  child.kill('SIGTERM');
+  assert.notEqual(await child.code, 0);
+  assert.equal(t.ran(), '');
+});
+
+test('an API key is refused', async () => {
+  const t = setup();
+  const child = t.run(['-p'], { ANTHROPIC_API_KEY: 'not-a-real-key' });
+  assert.equal(await child.code, 78);
+  assert.equal(t.ran(), '');
+});
+
+const most = (text) => {
+  let on = 0; let top = 0;
+  for (const line of text.split('\n')) { if (line.startsWith('start')) top = Math.max(top, ++on); if (line === 'end') on--; }
+  return top;
+};
+test('at most three run together', async () => {
+  const t = setup({ workMs: 300 });
+  await Promise.all(Array.from({ length: 7 }, () => t.run().code));
+  assert.equal(t.ran().match(/end/g).length, 7);
+  assert.equal(most(t.ran()), 3);
+});
+test('from 60% used, one runs at a time', async () => {
+  const t = setup({ fiveHour: 0.6, workMs: 150 });
+  await Promise.all(Array.from({ length: 3 }, () => t.run().code));
+  assert.equal(most(t.ran()), 1);
+});
+
+test('a reading is shared, not asked for by every wake', async () => {
+  const t = setup();
+  await Promise.all(Array.from({ length: 5 }, () => t.run(['-p'], { ROOTS_FRESH_MS: '60000' }).code));
+  assert.equal(t.reads(), 1);
+});
+
+test('a task that waits for another task is not started', async () => {
+  const t = setup();
+  const server = createServer((_, res) => res.end(JSON.stringify({ blockedBy: [{ status: 'in_progress' }] })));
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const child = t.run(['-p'], {
+    PAPERCLIP_TASK_ID: 'x', PAPERCLIP_API_KEY: 'k', PAPERCLIP_API_URL: `http://127.0.0.1:${server.address().port}`,
+  });
+  assert.equal(await child.code, 0);
+  assert.equal(t.ran(), '');
+  assert.match(JSON.parse(child.out).result, /waits for another/);
+  server.close();
+});
+
+test('questions such as --version pass straight through', async () => {
+  const t = setup({ fiveHour: 0.99 });
+  assert.equal(await t.run(['--version']).code, 0);
+  assert.equal(t.reads(), 0);
+});
+
+test('its own plan reader works when no other reader is set', async () => {
+  const t = setup();
+  const bin = mkdtempSync(join(tmpdir(), 'gate-bin-'));
+  const reply = JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: {
+    five_hour: { utilization: 0.1, resetsAt: 1 }, seven_day: { utilization: 0.2 } } } });
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho '${reply}'\n`, { mode: 0o755 });
+  const child = t.run(['-p'], { ROOTS_PLAN_READER: '', PATH: `${bin}:${process.env.PATH}` });
+  const code = await Promise.race([child.code, wait(8000).then(() => 'still waiting')]);
+  child.kill();
+  assert.equal(code, 0);
+  assert.match(t.ran(), /start hello/);
+});
