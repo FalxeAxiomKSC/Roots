@@ -1,6 +1,7 @@
 # Installs the company on this PC, asleep, up to the point where the owner starts it. Safe to run again after a failure.
 # usage, in this folder: powershell -ExecutionPolicy Bypass -File install.ps1
-param([string]$Image = '', [string]$PhoneName = '')
+# With -PrepareOnly it stops before the two steps only the owner can do: making an account and signing in to Claude.
+param([string]$Image = '', [string]$PhoneName = '', [switch]$PrepareOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -44,6 +45,11 @@ if (@(docker volume ls --format '{{.Name}}') -contains 'roots_company') {
 }
 if (-not $ready) { Run 'Loading the company, asleep' { docker compose run --rm set-up } }
 Run 'Opening Paperclip' { docker compose up -d }
+
+if ($PrepareOnly) {
+  Write-Host "`nPrepared, and asleep. The owner finishes by running install.ps1 again without -PrepareOnly." -ForegroundColor Green
+  exit 0
+}
 
 $link = ''
 foreach ($try in 1..60) {
