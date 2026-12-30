@@ -71,7 +71,27 @@ Paperclip lets plugins reach public addresses only, so an alert service on the h
 
 Install by local path. The folder needs `node_modules/@paperclipai/plugin-sdk`, linked to `packages/plugins/sdk`.
 
-Tests: `node --test plan-gate/gate.test.mjs company-rules/rules.test.mjs`
+## Moving the company off the board: `move-company/`
+
+This makes a new company in Paperclip from an export of the board. It is separate from "Order of work" above, which
+switches the old company.
+
+```
+PAPERCLIP_API_URL=http://127.0.0.1:3100 node move-company/move.mjs load <export folder> options.json map.json
+PAPERCLIP_API_URL=http://127.0.0.1:3100 node move-company/move.mjs start map.json
+```
+
+- `load` brings over agents with their souls and heartbeats, goals, all tasks with their links and reviewers, and wake
+  times. Everything arrives asleep: agents paused, open tasks parked, schedules off.
+- `start` wakes the company. Pause the board first, so the two never run at the same time.
+- The export folder holds `agents`, `playbooks`, `goals` and `tasks` as `.jsonl` files, one `{id, data}` a line.
+- `options.json`: `name`, `project`, `chief`, `gate` (path of `gate.mjs`), `cwd`, and optionally `models` and `roles` by
+  agent name, `env`, and `handbookFile`.
+
+**Not carried over yet:** messages, saved pages, findings and patches. The board's handbook describes the board, so
+agents need a version written for Paperclip.
+
+Tests: `node --test plan-gate/gate.test.mjs company-rules/rules.test.mjs move-company/move.test.mjs`
 
 Both were also tried in a running Paperclip 0.3.1 with stand-in agents: at 90% used five wakes waited, and all five
 finished after the reset. **Not tried:** a real phone alert, and the owner's PC.
