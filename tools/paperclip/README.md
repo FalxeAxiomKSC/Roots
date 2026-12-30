@@ -66,8 +66,8 @@ One reading is shared for five minutes, and a failed one for one minute. Each re
 ## Company rules: `company-rules/`
 
 A Paperclip plugin. When an agent finishes a task, its supervisor is woken; Paperclip itself wakes only the owner of
-a parent task. When an approval is waiting, it sends a short alert with no company details to `pushUrl`, if one is set.
-Paperclip lets plugins reach public addresses only, so an alert service on the home network will not work.
+a parent task. When an approval is waiting, it asks `way-out` for a phone alert with no company details, which goes to the
+`alerts` address in `sites.json`, if one is set.
 
 Install by local path. The folder needs `node_modules/@paperclipai/plugin-sdk`, linked to `packages/plugins/sdk`.
 
@@ -80,7 +80,9 @@ This makes a new company in a new Paperclip. It is separate from "Order of work"
 - `move-company/move.mjs load` brings over agents with their souls and heartbeats, goals, all tasks with their links and
   reviewers, and wake times. Everything arrives asleep. `move.mjs start` wakes it, after the owner approves by a link.
 - `way-out/` is the container's only road out: a short list of hosts, and slow, limited reading of approved websites.
-- `install/` puts it all together. `make-kit.sh` makes the folder for the PC; the guide is `install/README.md`.
+- `screens/see.mjs` lets agents see the pages they build, through a browser service without a network.
+- `install/` puts it all together. `make-kit.sh` makes the folder for the PC, `install.ps1` installs it there; the guide is
+  `install/README.md`.
 
 An export folder holds `agents`, `playbooks`, `goals`, `tasks`, `feed`, `asks`, `control`, `findings`, `pages`, `limits`,
 `patches` and `code` as `.jsonl` files, one `{id, data}` a line. The private folder holds `HANDBOOK.md`, `options.json`
@@ -90,5 +92,6 @@ and `sites.json`; `options.json` has `name`, `project`, `chief`, `gate`, `cwd`, 
 Tests: `node --test */*.test.mjs`
 
 The install was rehearsed with the real Paperclip image in Docker on Linux: loading, claiming, starting, the closed
-network, resting sites, working copies, and reaching Claude through `way-out`. **Not tried:** Windows, and signing in to
-Claude inside the container.
+network, resting sites, working copies, alerts to a stand-in address, screenshots, and reaching Claude through `way-out`.
+`install.ps1` was run with PowerShell 7 on Linux. **Not tried:** Windows itself, finishing the Claude sign-in, ntfy and
+Tailscale.

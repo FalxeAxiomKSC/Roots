@@ -2,34 +2,33 @@
 
 This makes a **new** Paperclip beside the old one. The old one is only stopped; starting it again undoes the move.
 
-You need the kit folder made by `make-kit.sh`, Docker Desktop, and the Paperclip image the PC already has.
-Commands are for PowerShell, in the kit folder.
+You need this kit folder and Docker Desktop, running. Commands are for PowerShell, in the kit folder.
 
-1. **Stop the old company.** `docker stop paperclip`
-2. **Settings.** This writes the image name and a random secret to `.env`:
+1. **Install.** This stops the old company, loads the new one asleep, opens the page where you make your account and claim
+   the company, and signs in to Claude on your plan. If it stops half-way, run it again.
    ```powershell
-   $image = docker inspect -f '{{.Config.Image}}' paperclip
-   $secret = -join ((1..40) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
-   [IO.File]::WriteAllText("$PWD\.env", "PAPERCLIP_IMAGE=$image`nSECRET=$secret`n")
+   powershell -ExecutionPolicy Bypass -File install.ps1
    ```
-3. **Load the company, asleep.** `docker compose build`, then `docker compose run --rm set-up`
-4. **Open Paperclip.** `docker compose up -d`, then `docker compose logs paperclip` shows a `board-claim` link. Open it on
-   the PC, make your account, and claim the company. Use `localhost:3100` if the link shows another address.
-5. **Sign in to Claude, on your plan.**
-   ```powershell
-   docker compose exec -it -u node paperclip claude auth login --claudeai
-   docker compose exec -u node paperclip python3 /rules/usage-guard/usage_check.py
-   ```
-   The second command must print how full the plan is. Until it does, no agent starts.
-6. **Try one agent.** Resume Cairn Builder in Paperclip and give it one small task. Check that it finishes.
-7. **Switch over.** Make sure the board is off, then start the company here and approve the link it prints:
+   The last thing it prints must be how full your plan is. Until that can be read, no agent starts.
+2. **Try one agent.** Open http://localhost:3100, resume Cairn Builder and give it one small task. Check that it finishes.
+3. **Start the company.** Make sure the board is off, then run this and approve the link it prints:
    ```powershell
    docker compose exec -u node paperclip node /rules/paperclip/move-company/move.mjs start /company/map.json
    ```
    Then turn off the board's scheduled tasks in Claude.
 
-**If step 3 fails,** `docker compose --profile set-up down -v` clears the new install, and only that, so it can be run again.
-Never use it after step 7: it deletes the company's work.
+**To go back:** `docker compose stop`, then `docker start paperclip-postgres paperclip`.
+
+Never run `docker compose down` with `-v` or `--volumes`: it deletes the company's work.
+
+## On your phone
+
+- **Alerts.** Install the ntfy app and subscribe to a long, made-up topic name that nobody could guess. Put
+  `https://ntfy.sh/THAT-NAME` after `alerts` in `sites.json`, then `docker compose restart way-out`. The alert only ever says
+  "Your company has a question for you."
+- **Opening Paperclip.** Install Tailscale on the PC and the phone, with the same account. On the PC run
+  `tailscale serve --bg 3100`, which prints an address. Add `PHONE_NAME=that-address-without-https` to `.env`, then
+  `docker compose up -d`. Only your own devices can reach it.
 
 ## What protects what
 
@@ -38,4 +37,5 @@ Never use it after step 7: it deletes the company's work.
   obeying robots.txt, and resting for a day, then a week, then for good after a refusal.
 - Agents can read `/rules` but not change it. To change a rule or a site, edit the file in the kit folder; for `sites.json`
   then run `docker compose restart way-out`.
-- Paperclip answers only on this PC. Nothing is open to the network.
+- Agents see the screens they build through a browser that has no network of its own.
+- Paperclip answers only on this PC, and on your own devices if you set up Tailscale.

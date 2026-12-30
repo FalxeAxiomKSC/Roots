@@ -7,9 +7,10 @@ export_dir=$1; private=$2; product=$3; kit=$4; here=$(cd "$(dirname "$0")/.." &&
 mkdir -p "$kit/start/export" "$kit/rules/paperclip"
 node "$here/move-company/pack.mjs" "$export_dir" "$kit/start/company" "$product"
 for part in agents playbooks goals tasks; do cp "$export_dir/$part.jsonl" "$kit/start/export/"; done
-for part in plan-gate company-rules move-company way-out install container-settings.json; do cp -r "$here/$part" "$kit/rules/paperclip/"; done
+for part in plan-gate company-rules move-company way-out screens install container-settings.json; do cp -r "$here/$part" "$kit/rules/paperclip/"; done
 cp -r "$here/../usage-guard" "$here/../file-locks" "$kit/rules/"
-cp "$here/install/compose.yml" "$kit/compose.yml"
+cp "$here/install/compose.yml" "$here/install/install.ps1" "$kit/"
+cp "$here/install/README.md" "$kit/START-HERE.md"
 for file in "$private"/*; do
   case $(basename "$file") in
     options.json) cp "$file" "$kit/start/" ;;

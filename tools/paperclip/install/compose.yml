@@ -5,11 +5,12 @@ x-paperclip: &paperclip
   build: # the Paperclip image the PC already has, with a current Claude
     dockerfile_inline: |
       FROM ${PAPERCLIP_IMAGE:?set PAPERCLIP_IMAGE in .env}
-      RUN npm install --global --omit=dev @anthropic-ai/claude-code@latest
+      RUN npm install --global --omit=dev @anthropic-ai/claude-code@latest playwright-core@1.66.1
   networks: [inside]
   environment: &env
     PAPERCLIP_HOME: /paperclip
     PAPERCLIP_PUBLIC_URL: http://localhost:3100
+    PAPERCLIP_ALLOWED_HOSTNAMES: ${PHONE_NAME:-localhost} # the PC's private Tailscale name, to open Paperclip on a phone
     PAPERCLIP_DEPLOYMENT_EXPOSURE: private
     PAPERCLIP_TELEMETRY_DISABLED: "1"
     BETTER_AUTH_SECRET: ${SECRET:?set SECRET in .env}
@@ -40,6 +41,19 @@ services:
   paperclip:
     <<: *paperclip
     depends_on: [way-out]
+    restart: unless-stopped
+  browser: # shows agents the screens they build; reaches nothing but what they serve themselves
+    image: roots-browser
+    build:
+      dockerfile_inline: |
+        FROM mcr.microsoft.com/playwright:v1.66.1-noble
+        RUN npm install --global playwright@1.66.1
+    command: ["playwright", "run-server", "--port", "3000", "--host", "0.0.0.0"]
+    user: pwuser
+    init: true
+    ipc: private
+    shm_size: 1gb
+    networks: [inside]
     restart: unless-stopped
   set-up:
     <<: *paperclip

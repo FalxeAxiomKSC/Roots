@@ -1,5 +1,5 @@
 // Paperclip itself wakes only the owner of a parent task. These rules follow the org chart.
-export function followRules(ctx) {
+export function followRules(ctx, ask = fetch) {
   ctx.events.on('issue.updated', async ({ entityId, companyId, payload }) => {
     const status = payload?.status;
     if (!status) return;
@@ -19,12 +19,11 @@ export function followRules(ctx) {
     });
   });
 
-  // The alert passes through an outside service, so it says nothing about the company.
+  // Paperclip lets plugins reach only public addresses, and this container has no road to any. The way out sends the alert.
   ctx.events.on('approval.created', async () => {
-    const url = (await ctx.config.get())?.pushUrl;
-    if (!url) return;
     try {
-      await ctx.http.fetch(url, { method: 'POST', body: 'Your company has a question for you.' });
+      const { outcome, why } = await (await ask('http://way-out:8118/alert', { method: 'POST' })).json();
+      if (outcome === 'failed') throw new Error(why);
     } catch (error) {
       ctx.logger.warn(`phone alert failed: ${error.message}`);
     }

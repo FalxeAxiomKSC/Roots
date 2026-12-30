@@ -24,7 +24,8 @@ function makeRepository(folder, product, code, patches) {
   execFileSync('tar', ['xJf', '-', '-C', folder], { input: raw });
   git(['init', '-q', '-b', 'main']);
   git(['config', 'user.name', 'Roots agent']); git(['config', 'user.email', 'agent@example.com']);
-  git(['add', '-A']); git(['commit', '-qm', 'base']); git(['tag', 'board-base']);
+  git(['add', '-A', '-f']); // the saved copy holds only what belongs, also where the ignore list says otherwise
+  git(['commit', '-qm', 'base']); git(['tag', 'board-base']);
   const ours = patches.filter((p) => p.product === product).sort(byTime);
   for (const patch of ours.filter((p) => p.state === 'accepted')) git(['am', '-q', '--keep-cr'], patch.text);
   for (const patch of ours.filter((p) => p.state === 'ready')) {

@@ -8,11 +8,7 @@ export default {
   categories: ['automation'],
   capabilities: [
     'events.subscribe', 'issues.read', 'agents.read', 'agents.invoke',
-    'http.outbound', 'plugin.state.read', 'plugin.state.write',
+    'plugin.state.read', 'plugin.state.write',
   ],
   entrypoints: { worker: './src/worker.js' },
-  instanceConfigSchema: {
-    type: 'object',
-    properties: { pushUrl: { type: 'string', description: 'Where phone alerts are sent. Leave empty for none.' } },
-  },
 };

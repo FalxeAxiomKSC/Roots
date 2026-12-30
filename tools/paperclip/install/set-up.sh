@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs once, inside the company's container, before Paperclip is opened. Loads everything asleep.
 set -e
-if [ -e /company/map.json ]; then echo "This company is already set up."; exit 1; fi
+if [ -e /company/.set-up ]; then echo "This company is already set up."; exit 1; fi
 
 cp -r /start/company/. /company/
 mv /company/way-out/* /way-out/ && rmdir /company/way-out
@@ -22,4 +22,5 @@ gosu node node /rules/paperclip/move-company/move.mjs load /start/export /start/
 curl -sf --noproxy '*' -X POST -H 'content-type: application/json' \
   -d '{"packageName":"/paperclip/plugins/company-rules","isLocalPath":true}' $PAPERCLIP_API_URL/api/plugins/install > /dev/null
 kill $server; wait $server 2> /dev/null || true
+touch /company/.set-up
 echo "Set up. Everything is asleep."

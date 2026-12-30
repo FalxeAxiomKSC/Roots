@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { followRules } from './src/rules.js';
 
-function company({ pushUrl = 'https://push.example/x', pushFails = false } = {}) {
+function company({ pushFails = false } = {}) {
   const handlers = {}; const woken = []; const sent = []; const warned = []; const kept = new Map();
   const issues = {
     t1: { id: 't1', title: 'Draw the lot', assigneeAgentId: 'builder' },
@@ -12,8 +12,6 @@ function company({ pushUrl = 'https://push.example/x', pushFails = false } = {})
   const id = (key) => `${key.scopeId}/${key.stateKey}`;
   followRules({
     events: { on: (name, handler) => { handlers[name] = handler; } },
-    config: { get: async () => ({ pushUrl }) },
-    http: { fetch: async (url, options) => { if (pushFails) throw new Error('down'); sent.push([url, options.body]); } },
     issues: { get: async (issue) => issues[issue] ?? null },
     agents: {
       get: async (agent) => agents[agent] ?? null,
@@ -25,7 +23,7 @@ function company({ pushUrl = 'https://push.example/x', pushFails = false } = {})
       delete: async (key) => { kept.delete(id(key)); },
     },
     logger: { warn: (text) => warned.push(text) },
-  });
+  }, async (...call) => { if (pushFails) throw new Error('down'); sent.push(call); return { json: async () => ({ outcome: 'sent' }) }; });
   const change = (entityId, status) => handlers['issue.updated']({ entityId, companyId: 'c', payload: { status } });
   const approval = () => handlers['approval.created']({ entityId: 'a', companyId: 'c', payload: { type: 'secret plan' } });
   return { change, approval, woken, sent, warned };
@@ -59,15 +57,10 @@ test('an agent without a supervisor, or a missing task, wakes nobody', async () 
   await c.change('gone', 'done');
   assert.deepEqual(c.woken, []);
 });
-test('an approval sends an alert that holds no company details', async () => {
+test('an approval asks the way out for an alert, without any detail', async () => {
   const c = company();
   await c.approval();
-  assert.deepEqual(c.sent, [['https://push.example/x', 'Your company has a question for you.']]);
-});
-test('without an alert address nothing is sent', async () => {
-  const c = company({ pushUrl: '' });
-  await c.approval();
-  assert.deepEqual(c.sent, []);
+  assert.deepEqual(c.sent, [['http://way-out:8118/alert', { method: 'POST' }]]);
 });
 test('a failed alert is noted and breaks nothing', async () => {
   const c = company({ pushFails: true });

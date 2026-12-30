@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // The only way out of the company's container.
 //  - A proxy that connects to a short list of hosts the work cannot do without.
+//  - POST /alert sends the owner's phone one fixed sentence. It passes through an outside service, so it says nothing
+//    about the company, and nothing an agent sends along goes with it.
 //  - GET /read?url=... reads one page of an approved site: slowly, with daily limits, obeying robots.txt,
 //    and leaving a site alone after any sign of refusal. Pages are kept, so no page is asked for twice.
 // Nothing here can be switched off by an agent: the lists are in a file only the owner can change.
@@ -19,6 +21,7 @@ const PER_SITE_A_DAY = 40;
 const ALL_SITES_A_DAY = 100;
 const KEEP = 90 * DAY;
 const MAX_BYTES = 3_000_000;
+const ALERT_GAP = 10 * 60_000;
 const REST = [DAY, 7 * DAY, Infinity]; // after the first, second and third refusal
 const REFUSALS = new Set([401, 403, 406, 418, 429]);
 const ROBOT_CHECK = /captcha|cf-chl|unusual traffic|access denied|too many requests/i;
@@ -150,9 +153,29 @@ export async function visitSite(url) {
   return { status: answer.status, location: answer.headers.get('location'), body: Buffer.concat(parts).toString('utf8') };
 }
 
-export function serve({ open, read, dial = (host, port) => connect(port, host) }) {
+export function createAlert({ url, send = fetch, now = Date.now, later = setTimeout }) {
+  let last = -Infinity; let waiting = false;
+  return async function alert() {
+    if (!url) return { outcome: 'off' };
+    const pause = last + ALERT_GAP - now();
+    if (pause > 0) {
+      if (!waiting) later(() => { waiting = false; return alert(); }, pause);
+      waiting = true;
+      return { outcome: 'later' };
+    }
+    const before = last; last = now();
+    try {
+      const answer = await send(url, { method: 'POST', body: 'Your company has a question for you.', signal: AbortSignal.timeout(20_000) });
+      if (answer.ok) return { outcome: 'sent' };
+      last = before; return { outcome: 'failed', why: `it answered ${answer.status}` };
+    } catch (error) { last = before; return { outcome: 'failed', why: error.message }; }
+  };
+}
+
+export function serve({ open, read, alert, dial = (host, port) => connect(port, host) }) {
   const server = http.createServer(async (request, response) => {
     const reply = (status, value) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    if (request.method === 'POST' && request.url === '/alert' && alert) return reply(200, await alert());
     if (request.method !== 'GET' || !request.url.startsWith('/read?')) return reply(403, { outcome: 'refused', why: 'only /read?url=... is offered here' });
     try {
       reply(200, await read(new URL(request.url, 'http://x').searchParams.get('url') || ''));
@@ -172,9 +195,9 @@ export function serve({ open, read, dial = (host, port) => connect(port, host) }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { open, sources, company } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+  const { open, sources, company, alerts } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   const read = createReader({ sources, folder: process.argv[3], visit: visitSite });
-  serve({ open, read }).listen(8118, () => console.log(`Way out: ${open.length} open hosts, ${sources.length} source sites.`));
+  serve({ open, read, alert: createAlert({ url: alerts }) }).listen(8118, () => console.log(`Way out: ${open.length} open hosts, ${sources.length} source sites. Phone alerts ${alerts ? 'on' : 'off'}.`));
   // The company's own page has no other road in, because its network has no road out.
   if (company) createServer((near) => {
     const far = connect(company.port, company.host);

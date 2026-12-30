@@ -4,7 +4,7 @@ import { connect, createServer } from 'node:net';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReader, serve } from './way-out.mjs';
+import { createReader, serve, createAlert } from './way-out.mjs';
 
 const DAY = 86_400_000;
 function setup(answers = {}, folder = mkdtempSync(join(tmpdir(), 'out-'))) {
@@ -104,4 +104,29 @@ test('the proxy connects only to listed hosts, never to a source site', async ()
   assert.match(await (await fetch(`http://127.0.0.1:${port}/read?url=x`)).text(), /words/);
   assert.deepEqual(tried, ['api.example:443']);
   server.close(); server.closeAllConnections(); far.close();
+});
+
+test('an alert is always the same sentence, and at most one every ten minutes, and a second question is not lost', async () => {
+  const sent = []; const clock = { now: 0 }; const waiting = [];
+  const alert = createAlert({ url: 'https://push.example/secret', send: async (url, options) => { sent.push([url, options.body]); return { ok: true }; }, now: () => clock.now, later: (run, ms) => waiting.push([run, ms]) });
+  const server = serve({ open: [], read: async () => ({}), alert });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const post = async () => (await fetch(`http://127.0.0.1:${server.address().port}/alert`, { method: 'POST', body: 'a secret from an agent' })).json();
+  assert.deepEqual(await post(), { outcome: 'sent' });
+  clock.now += 60_000;
+  assert.deepEqual(await post(), { outcome: 'later' });
+  assert.deepEqual(await post(), { outcome: 'later' });
+  assert.equal(sent.length, 1);
+  assert.deepEqual(waiting.map(([, ms]) => ms), [9 * 60_000]);
+  clock.now += 9 * 60_000;
+  await waiting[0][0]();
+  assert.deepEqual(sent, Array(2).fill(['https://push.example/secret', 'Your company has a question for you.']));
+  server.close(); server.closeAllConnections();
+});
+test('without an address no alert is sent, and a failed alert may be tried again', async () => {
+  assert.deepEqual(await createAlert({ url: '', send: () => assert.fail('must not send') })(), { outcome: 'off' });
+  let tries = 0;
+  const alert = createAlert({ url: 'https://push.example/x', send: async () => { tries++; return { ok: false, status: 500 }; } });
+  assert.equal((await alert()).outcome, 'failed'); assert.equal((await alert()).outcome, 'failed');
+  assert.equal(tries, 2);
 });

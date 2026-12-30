@@ -15,6 +15,7 @@ function patchFrom(dir, name, text) {
 function board({ damage = false } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'pack-')); const src = join(work, 'src'); mkdirSync(src);
   writeFileSync(join(src, 'a.txt'), 'a\n');
+  writeFileSync(join(src, '.gitignore'), 'data/\n'); mkdirSync(join(src, 'data')); writeFileSync(join(src, 'data', 'plan.js'), 'plan\n');
   execFileSync('tar', ['cJf', join(work, 'c.txz'), '-C', src, '.']);
   const raw = readFileSync(join(work, 'c.txz')); const text = raw.toString('base64'); const half = text.length >> 1;
   const sha256 = damage ? 'x' : createHash('sha256').update(raw).digest('hex');
@@ -72,4 +73,9 @@ test('messages, answers, findings, compass and goal can be read as plain text', 
   assert.match(text('findings/f1.md'), /Rain gardens[^]*Build them[^]*s\.example/);
   assert.match(text('COMPASS.md'), /Go native/); assert.match(text('GOAL.md'), /Grow yards/);
   assert.ok(existsSync(join(b.to, 'work')));
+});
+
+test('a file the product needs is kept although its ignore list names it', () => {
+  const b = board(); pack(b.from, b.to, 'yard');
+  assert.match(git(join(b.to, 'yard'), 'ls-files'), /data\/plan\.js/);
 });
