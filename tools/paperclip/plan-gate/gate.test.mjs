@@ -145,3 +145,13 @@ test('its own plan reader works when no other reader is set', async () => {
   assert.equal(code, 0);
   assert.match(t.ran(), /start hello/);
 });
+
+test('when the plan cannot be read, waiting agents do not keep asking', async () => {
+  const t = setup();
+  t.now(null);
+  const waiting = [t.run(), t.run(), t.run()];
+  await wait(1200);
+  waiting.forEach((child) => child.kill());
+  await Promise.all(waiting.map((child) => child.code));
+  assert.equal(t.reads(), 1);
+});

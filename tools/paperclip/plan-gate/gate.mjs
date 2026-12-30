@@ -19,6 +19,7 @@ const HOLD_FIVE_HOUR = 0.75; // no new work from here, so work under way can end
 const HOLD_WEEK = 0.85;
 const ONE_AT_A_TIME = 0.6;
 const MAX_RUNNING = Number(env.ROOTS_MAX_RUNNING || 3);
+const RETRY_MS = 60_000; // after a reading that failed
 const FRESH_MS = Number(env.ROOTS_FRESH_MS || 5 * 60_000);
 const POLL_MS = Number(env.ROOTS_POLL_MS || 15_000);
 const READ_TIMEOUT_MS = 90_000;
@@ -31,7 +32,7 @@ const planFile = join(STATE, 'plan.json');
 function savedPlan() {
   try {
     const plan = JSON.parse(readFileSync(planFile, 'utf8'));
-    return Date.now() - plan.at < FRESH_MS ? plan : null;
+    return Date.now() - plan.at < (plan.failed ? RETRY_MS : FRESH_MS) ? plan : null;
   } catch {
     return null;
   }
@@ -76,8 +77,7 @@ async function readPlan() {
   try {
     const again = savedPlan();
     if (again) return again;
-    const plan = await askReader();
-    if (!plan) return null;
+    const plan = await askReader() || { failed: true };
     plan.at = Date.now();
     writeFileSync(`${planFile}.new`, JSON.stringify(plan));
     renameSync(`${planFile}.new`, planFile);
@@ -102,7 +102,7 @@ process.on('exit', () => slot && rmSync(slot, { force: true }));
 
 async function whyWait() {
   const plan = await readPlan();
-  if (!plan) return 'the plan cannot be read';
+  if (plan.failed) return 'the plan cannot be read';
   if (plan.busy) return 'the plan is being read';
   if (plan.fiveHour >= HOLD_FIVE_HOUR) return `the 5-hour limit is ${Math.round(plan.fiveHour * 100)}% used`;
   if (plan.week >= HOLD_WEEK) return `the weekly limit is ${Math.round(plan.week * 100)}% used`;

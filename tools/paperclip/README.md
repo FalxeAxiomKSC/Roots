@@ -61,7 +61,7 @@ stands in front of `claude`:
 - An agent woken for a task that still waits for another task is not started.
 
 It needs `../usage-guard/usage_check.py` at the same relative place, and Python 3, which Paperclip's image has.
-One reading is shared for five minutes. Each reading is a very small Claude request.
+One reading is shared for five minutes, and a failed one for one minute. Each reading is a very small Claude request.
 
 ## Company rules: `company-rules/`
 
@@ -71,27 +71,24 @@ Paperclip lets plugins reach public addresses only, so an alert service on the h
 
 Install by local path. The folder needs `node_modules/@paperclipai/plugin-sdk`, linked to `packages/plugins/sdk`.
 
-## Moving the company off the board: `move-company/`
+## Moving the company off the board
 
-This makes a new company in Paperclip from an export of the board. It is separate from "Order of work" above, which
-switches the old company.
+This makes a new company in a new Paperclip. It is separate from "Order of work" above, which switches the old one.
 
-```
-PAPERCLIP_API_URL=http://127.0.0.1:3100 node move-company/move.mjs load <export folder> options.json map.json
-PAPERCLIP_API_URL=http://127.0.0.1:3100 node move-company/move.mjs start map.json
-```
+- `move-company/pack.mjs` makes the company's folder from an export of the board: the product as a git repository with
+  the approved patches applied, findings, saved pages, resting sites, and old messages as a record.
+- `move-company/move.mjs load` brings over agents with their souls and heartbeats, goals, all tasks with their links and
+  reviewers, and wake times. Everything arrives asleep. `move.mjs start` wakes it, after the owner approves by a link.
+- `way-out/` is the container's only road out: a short list of hosts, and slow, limited reading of approved websites.
+- `install/` puts it all together. `make-kit.sh` makes the folder for the PC; the guide is `install/README.md`.
 
-- `load` brings over agents with their souls and heartbeats, goals, all tasks with their links and reviewers, and wake
-  times. Everything arrives asleep: agents paused, open tasks parked, schedules off.
-- `start` wakes the company. Pause the board first, so the two never run at the same time.
-- The export folder holds `agents`, `playbooks`, `goals` and `tasks` as `.jsonl` files, one `{id, data}` a line.
-- `options.json`: `name`, `project`, `chief`, `gate` (path of `gate.mjs`), `cwd`, and optionally `models` and `roles` by
-  agent name, `env`, and `handbookFile`.
+An export folder holds `agents`, `playbooks`, `goals`, `tasks`, `feed`, `asks`, `control`, `findings`, `pages`, `limits`,
+`patches` and `code` as `.jsonl` files, one `{id, data}` a line. The private folder holds `HANDBOOK.md`, `options.json`
+and `sites.json`; `options.json` has `name`, `project`, `chief`, `gate`, `cwd`, and optionally `readFirst`, `models`,
+`roles` and `env`.
 
-**Not carried over yet:** messages, saved pages, findings and patches. The board's handbook describes the board, so
-agents need a version written for Paperclip.
+Tests: `node --test */*.test.mjs`
 
-Tests: `node --test plan-gate/gate.test.mjs company-rules/rules.test.mjs move-company/move.test.mjs`
-
-Both were also tried in a running Paperclip 0.3.1 with stand-in agents: at 90% used five wakes waited, and all five
-finished after the reset. **Not tried:** a real phone alert, and the owner's PC.
+The install was rehearsed with the real Paperclip image in Docker on Linux: loading, claiming, starting, the closed
+network, resting sites, working copies, and reaching Claude through `way-out`. **Not tried:** Windows, and signing in to
+Claude inside the container.

@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { connect, createServer } from 'node:net';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createReader, serve } from './way-out.mjs';
+
+const DAY = 86_400_000;
+function setup(answers = {}, folder = mkdtempSync(join(tmpdir(), 'out-'))) {
+  const visits = []; const clock = { now: Date.parse('2026-01-01T00:00:00Z') };
+  const make = () => createReader({
+    sources: ['plants.example', 'water.example'], folder, now: () => clock.now,
+    sleep: async (ms) => { clock.now += ms; },
+    visit: async (url) => {
+      visits.push({ url, at: clock.now });
+      const answer = answers[url] ?? (url.endsWith('/robots.txt') ? { status: 404 } : { status: 200, body: `page ${url}` });
+      if (answer instanceof Error) throw answer;
+      return { body: '', ...answer };
+    },
+  });
+  return { read: make(), again: make, visits, clock, folder };
+}
+const page = (n, host = 'plants.example') => `https://${host}/${n}`;
+const code = async (promise) => (await promise).outcome;
+
+test('an approved page is read once, then kept', async () => {
+  const t = setup();
+  const first = await t.read(page(1));
+  assert.equal(first.outcome, 'page'); assert.equal(first.text, `page ${page(1)}`);
+  await t.read(page(1)); await t.again()(page(1));
+  assert.equal(t.visits.length, 2); // robots.txt and the page
+  t.clock.now += 91 * DAY;
+  await t.read(page(1));
+  assert.equal(t.visits.filter((v) => v.url === page(1)).length, 2);
+});
+test('other sites, plain http and addresses with a sign-in are refused without a visit', async () => {
+  const t = setup();
+  for (const url of ['https://other.example/a', 'http://plants.example/a', 'https://me:pw@plants.example/a', 'https://plants.example:8443/a', 'nonsense']) assert.equal(await code(t.read(url)), 'refused');
+  assert.equal(t.visits.length, 0);
+});
+test('visits to one site are at least 15 seconds apart, even when asked for together', async () => {
+  const t = setup();
+  await Promise.all([1, 2, 3].map((n) => t.read(page(n))));
+  const at = t.visits.map((v) => v.at);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 15_000);
+});
+test('robots.txt is obeyed, with its delay', async () => {
+  const t = setup({ 'https://plants.example/robots.txt': { status: 200, body: 'User-agent: *\nCrawl-delay: 40\nDisallow: /private\nAllow: /private/open\nDisallow: /*.pdf$' } });
+  assert.equal(await code(t.read(page('private/x'))), 'refused');
+  assert.equal(await code(t.read(page('a.pdf'))), 'refused');
+  assert.equal(await code(t.read(page('private/open'))), 'page');
+  await t.read(page('b'));
+  const at = t.visits.map((v) => v.at);
+  assert.ok(at.at(-1) - at.at(-2) >= 40_000);
+});
+test('when robots.txt cannot be read, the site is left alone', async () => {
+  const t = setup({ 'https://plants.example/robots.txt': { status: 503 } });
+  assert.equal(await code(t.read(page(1))), 'stopped');
+  assert.equal(t.visits.length, 1);
+});
+test('after a refusal a site rests a day, then a week, then until the owner opens it', async () => {
+  const t = setup({ [page('no')]: { status: 429 } });
+  assert.equal(await code(t.read(page('no'))), 'stopped');
+  const n = t.visits.length;
+  assert.equal(await code(t.again()(page('fine'))), 'stopped');
+  assert.equal(t.visits.length, n);
+  t.clock.now += DAY + 1; assert.equal(await code(t.read(page('no'))), 'stopped');
+  t.clock.now += 2 * DAY; assert.equal(await code(t.read(page('fine'))), 'stopped');
+  t.clock.now += 6 * DAY; assert.equal(await code(t.read(page('no'))), 'stopped');
+  t.clock.now += 1000 * DAY; assert.equal(await code(t.read(page('fine'))), 'stopped');
+  assert.equal(await code(t.read(page(1, 'water.example'))), 'page');
+});
+test('a robot check or a failed connection counts as a refusal', async () => {
+  const t = setup({ [page('c')]: { status: 200, body: 'Please solve this CAPTCHA' }, [page('d', 'water.example')]: new Error('reset') });
+  assert.equal(await code(t.read(page('c'))), 'stopped');
+  assert.equal(await code(t.read(page('d', 'water.example'))), 'stopped');
+});
+test('at most 40 visits a day to one site, also after a restart', async () => {
+  const t = setup();
+  for (let i = 0; i < 39; i++) assert.equal(await code(t.read(page(i))), 'page');
+  assert.equal(await code(t.again()(page('x'))), 'later');
+  t.clock.now += DAY; assert.equal(await code(t.read(page('x'))), 'page');
+});
+test('a redirect is followed only to an approved site', async () => {
+  const t = setup({ [page('a')]: { status: 302, location: page('b', 'water.example') }, [page('c')]: { status: 301, location: 'https://other.example/' } });
+  assert.equal((await t.read(page('a'))).text, `page ${page('b', 'water.example')}`);
+  assert.equal(await code(t.read(page('c'))), 'refused');
+  assert.ok(!t.visits.some((v) => v.url.includes('other')));
+});
+
+const ask = (port, text) => new Promise((done) => {
+  let out = ''; const s = connect(port, '127.0.0.1', () => s.write(text));
+  s.on('data', (d) => { out += d; if (out.includes('\r\n\r\n')) { done(out); s.destroy(); } }); s.on('close', () => done(out)); s.on('error', () => done(out));
+});
+test('the proxy connects only to listed hosts, never to a source site', async () => {
+  const tried = [];
+  const far = createServer((s) => s.end('hello')).listen(0, '127.0.0.1'); await new Promise((r) => far.once('listening', r));
+  const server = serve({ open: ['api.example'], read: async () => ({ outcome: 'page', text: 'words' }), dial: (host, port) => { tried.push(`${host}:${port}`); return connect(far.address().port, '127.0.0.1'); } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); const { port } = server.address();
+  assert.match(await ask(port, 'CONNECT api.example:443 HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 200/);
+  for (const to of ['plants.example:443', 'api.example:22', 'x.api.example:443', '127.0.0.1:443']) assert.match(await ask(port, `CONNECT ${to} HTTP/1.1\r\n\r\n`), /^HTTP\/1\.1 403/);
+  assert.match(await ask(port, 'GET http://plants.example/ HTTP/1.1\r\nHost: plants.example\r\nConnection: close\r\n\r\n'), /^HTTP\/1\.1 403/);
+  assert.match(await (await fetch(`http://127.0.0.1:${port}/read?url=x`)).text(), /words/);
+  assert.deepEqual(tried, ['api.example:443']);
+  server.close(); server.closeAllConnections(); far.close();
+});

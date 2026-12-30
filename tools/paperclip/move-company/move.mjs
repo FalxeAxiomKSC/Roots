@@ -30,11 +30,12 @@ function inOrder(items, key, needs, strict) {
   return sorted;
 }
 
-function instructions(agent, playbook = {}, handbook) {
-  const files = { 'SOUL.md': playbook.soul, 'HEARTBEAT.md': playbook.heartbeat || playbook.heartbeatNote, 'HANDBOOK.md': handbook };
-  const present = Object.entries(files).filter(([, text]) => text);
-  const read = present.length ? `\n\nBefore you act, read ${present.map(([name]) => name).join(', ')} beside this file.` : '';
-  return [['AGENTS.md', `You are ${agent.name}. ${agent.role}${read}`], ...present];
+function instructions(agent, playbook = {}, readFirst = []) {
+  const own = Object.entries({ 'SOUL.md': playbook.soul, 'HEARTBEAT.md': playbook.heartbeat }).filter(([, text]) => text);
+  const lines = [`You are ${agent.name}. ${agent.role}`];
+  if (readFirst.length) lines.push(`At the start of every wake read ${readFirst.join(', ')}.`);
+  if (own.length) lines.push(`Then read ${own.map(([name]) => name).join(', ')} beside this file.`);
+  return [['AGENTS.md', lines.join('\n\n')], ...own];
 }
 
 function describe(task) {
@@ -67,7 +68,7 @@ export async function load(board, options, api) {
     });
     map.agents[agent.name] = id;
     await api('POST', `/agents/${id}/pause`);
-    for (const [path, content] of instructions(agent, playbooks[agent.id], options.handbook)) {
+    for (const [path, content] of instructions(agent, playbooks[agent.id], options.readFirst)) {
       await api('PUT', `/agents/${id}/instructions-bundle/file`, { path, content });
     }
   }
@@ -124,15 +125,27 @@ export function readExport(folder) {
   return { agents: read('agents'), playbooks: read('playbooks'), goals: read('goals'), tasks: read('tasks') };
 }
 
-function connect(base = process.env.PAPERCLIP_API_URL || 'http://127.0.0.1:3100') {
-  const headers = { 'content-type': 'application/json' };
-  if (process.env.PAPERCLIP_API_KEY) headers.authorization = `Bearer ${process.env.PAPERCLIP_API_KEY}`;
-  return async (method, path, body) => {
-    const answer = await fetch(`${base}/api${path}`, { method, headers, body: body && JSON.stringify(body) });
-    const text = await answer.text();
-    if (!answer.ok) throw new Error(`${method} ${path}: ${answer.status} ${text.slice(0, 300)}`);
-    return text ? JSON.parse(text) : null;
-  };
+const BASE = process.env.PAPERCLIP_API_URL || 'http://127.0.0.1:3100';
+const connect = (key) => async (method, path, body) => {
+  const headers = { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) };
+  const answer = await fetch(`${BASE}/api${path}`, { method, headers, body: body && JSON.stringify(body) });
+  const text = await answer.text();
+  if (!answer.ok) throw new Error(`${method} ${path}: ${answer.status} ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : null;
+};
+
+// The owner approves in the browser, and the key works only until this command ends.
+export async function withOwner(call, work, { page, say, waitMs = 2000 }) {
+  const asked = await call()('POST', '/cli-auth/challenges', { command: 'Start the company', clientName: 'move-company' });
+  say(`Open this link and approve:\n${page}${asked.approvalPath}`);
+  let status = 'pending';
+  while (status === 'pending') {
+    await new Promise((done) => setTimeout(done, waitMs));
+    ({ status } = await call()('GET', `${asked.pollPath}?token=${encodeURIComponent(asked.token)}`));
+  }
+  if (status !== 'approved') throw new Error(`not approved (${status}); nothing was changed`);
+  const api = call(asked.boardApiToken);
+  try { return await work(api); } finally { await api('POST', '/cli-auth/revoke-current'); }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -141,13 +154,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const [folder, optionsFile, mapFile] = files;
     if (existsSync(mapFile)) throw new Error(`${mapFile} exists: this company was loaded before`);
     const options = JSON.parse(readFileSync(optionsFile, 'utf8'));
-    if (options.handbookFile) options.handbook = readFileSync(options.handbookFile, 'utf8');
     const map = await load(readExport(folder), options, connect());
     writeFileSync(mapFile, JSON.stringify(map, null, 2));
     console.log(`Loaded asleep: ${Object.keys(map.agents).length} agents, ${Object.keys(map.goals).length} goals, ${Object.keys(map.tasks).length} tasks (${map.open.length} open), ${map.triggers.length} schedules.`);
     if (map.withoutAgent.length) console.log(`Open tasks whose agent is not in the export: ${map.withoutAgent.join('; ')}`);
   } else if (command === 'start' && files.length === 1) {
-    await start(JSON.parse(readFileSync(files[0], 'utf8')), connect());
+    const map = JSON.parse(readFileSync(files[0], 'utf8'));
+    await withOwner(connect, (api) => start(map, api), { page: process.env.PAPERCLIP_PUBLIC_URL || BASE, say: console.log });
     console.log('Started.');
   } else {
     console.error('Use: move.mjs load <export folder> <options.json> <map.json>, or move.mjs start <map.json>');

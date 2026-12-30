@@ -1,0 +1,58 @@
+# The company's own Paperclip. Its container has no road to the internet except through "way-out".
+name: roots
+x-paperclip: &paperclip
+  image: ${PAPERCLIP_IMAGE:?set PAPERCLIP_IMAGE in .env}
+  networks: [inside]
+  environment: &env
+    PAPERCLIP_HOME: /paperclip
+    PAPERCLIP_PUBLIC_URL: http://localhost:3100
+    PAPERCLIP_DEPLOYMENT_EXPOSURE: private
+    PAPERCLIP_TELEMETRY_DISABLED: "1"
+    BETTER_AUTH_SECRET: ${SECRET:?set SECRET in .env}
+    PAPERCLIP_AGENT_JWT_SECRET: ${SECRET}
+    HTTPS_PROXY: http://way-out:8118
+    HTTP_PROXY: http://way-out:8118
+    NO_PROXY: localhost,127.0.0.1
+    DISABLE_AUTOUPDATER: "1"
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+    ANTHROPIC_API_KEY: "" # the company runs on the Claude plan only
+  volumes: &volumes
+    - home:/paperclip
+    - company:/company
+    - ./rules:/rules:ro
+services:
+  way-out:
+    image: ${PAPERCLIP_IMAGE}
+    entrypoint: ["node", "/rules/paperclip/way-out/way-out.mjs", "/sites.json", "/data"]
+    user: node
+    working_dir: /
+    networks: [inside, outside]
+    ports: ["127.0.0.1:3100:3100"]
+    volumes:
+      - ./rules:/rules:ro
+      - ./sites.json:/sites.json:ro
+      - way-out:/data
+    restart: unless-stopped
+  paperclip:
+    <<: *paperclip
+    depends_on: [way-out]
+    restart: unless-stopped
+  set-up:
+    <<: *paperclip
+    profiles: [set-up]
+    entrypoint: ["sh", "/rules/paperclip/install/set-up.sh"]
+    user: root
+    environment:
+      <<: *env
+      PAPERCLIP_DEPLOYMENT_MODE: local_trusted
+      HOST: 127.0.0.1
+    volumes:
+      - home:/paperclip
+      - company:/company
+      - way-out:/way-out
+      - ./rules:/rules:ro
+      - ./start:/start:ro
+networks:
+  inside: { internal: true }
+  outside: {}
+volumes: { home: {}, company: {}, way-out: {} }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, start } from './move.mjs';
+import { load, start, withOwner } from './move.mjs';
 
 const board = () => ({
   agents: [
@@ -8,7 +8,7 @@ const board = () => ({
     { id: 'lead', name: 'Lead', title: 'Head', role: 'You lead.', reportsTo: 'You' },
     { id: 'tide', name: 'Tide', title: 'Ops', role: 'You keep watch.', reportsTo: 'Lead', schedule: { hours: [...Array(24).keys()], minute: 51 } },
   ],
-  playbooks: [{ id: 'builder', soul: 'Stone by stone.', heartbeat: 'Look, build, report.' }],
+  playbooks: [{ id: 'builder', soul: 'Stone by stone.', heartbeat: 'Look, build, report.' }, { id: 'lead', heartbeatNote: 'Write to the board.' }],
   goals: [{ id: 'g', title: 'Ship it', done: 'People use it', status: 'active', owner: 'Lead' }],
   tasks: [
     { id: 'c', title: 'Third', detail: 'Do c', status: 'todo', assignee: 'Builder', dependsOn: ['b', 'old'], parent: 'b', reviewer: 'Lead', goal: 'g', priority: 1 },
@@ -17,7 +17,7 @@ const board = () => ({
     { id: 'gone', title: 'Dropped', detail: '', status: 'cancelled', assignee: 'Nobody' },
   ],
 });
-const options = { name: 'Test company', project: 'Yard', chief: 'Lead', gate: '/gate.mjs', cwd: '/work', models: { Lead: 'opus' }, handbook: 'The rules.' };
+const options = { name: 'Test company', project: 'Yard', chief: 'Lead', gate: '/gate.mjs', cwd: '/work', models: { Lead: 'opus' }, readFirst: ['/rules/HANDBOOK.md', '/company/COMPASS.md'] };
 
 function paperclip() {
   const calls = []; let n = 0;
@@ -45,14 +45,15 @@ test('agents start through the gate, on the plan, with their own model', async (
   assert.equal(builder.adapterConfig.model, 'sonnet');
   assert.equal(builder.adapterConfig.env.ANTHROPIC_API_KEY, '');
 });
-test('soul, heartbeat and handbook become each agent\'s own files', async () => {
+test('soul and heartbeat become each agent\'s own files, and shared files are named', async () => {
   const { calls, map } = await loaded();
   const files = (name) => Object.fromEntries(calls.filter((c) => c.method === 'PUT' && c.path.includes(map.agents[name])).map((c) => [c.body.path, c.body.content]));
   assert.equal(files('Builder')['SOUL.md'], 'Stone by stone.');
   assert.equal(files('Builder')['HEARTBEAT.md'], 'Look, build, report.');
-  assert.equal(files('Builder')['HANDBOOK.md'], 'The rules.');
-  assert.match(files('Builder')['AGENTS.md'], /You build\.[^]*SOUL\.md[^]*HEARTBEAT\.md[^]*HANDBOOK\.md/);
+  assert.match(files('Builder')['AGENTS.md'], /You build\.[^]*\/rules\/HANDBOOK\.md, \/company\/COMPASS\.md[^]*SOUL\.md, HEARTBEAT\.md/);
   assert.doesNotMatch(files('Lead')['AGENTS.md'], /SOUL\.md/);
+  // heartbeatNote explains how to use the board, which does not exist in Paperclip
+  assert.ok(!('HEARTBEAT.md' in files('Lead')));
 });
 test('after loading, nothing can wake: agents paused, tasks parked, schedules off', async () => {
   const { calls, made, map } = await loaded();
@@ -104,4 +105,24 @@ test('start wakes the agents first, then opens tasks, blockers first, then sched
     [`/issues/${map.tasks.b}`, 'todo'], [`/issues/${map.tasks.c}`, 'todo'],
     ...map.triggers.map((id) => [`/routine-triggers/${id}`, true]),
   ]);
+});
+
+test('the owner approves by one link, and the key is given back afterwards, also after a failure', async () => {
+  for (const fails of [false, true]) {
+    const calls = []; const said = []; let asked = 0;
+    const call = (key) => async (method, path) => {
+      calls.push([key, method, path]);
+      if (path === '/cli-auth/challenges') return { boardApiToken: 'k1', approvalPath: '/cli-auth/c1?token=t', pollPath: '/cli-auth/challenges/c1', token: 't' };
+      if (path.startsWith('/cli-auth/challenges/c1')) return { status: ++asked < 3 ? 'pending' : 'approved' };
+      return {};
+    };
+    const work = withOwner(call, async (api) => { await api('POST', '/work'); if (fails) throw new Error('broke'); }, { page: 'http://localhost:3100', say: (t) => said.push(t), waitMs: 1 });
+    if (fails) await assert.rejects(work, /broke/); else await work;
+    assert.match(said[0], /http:\/\/localhost:3100\/cli-auth\/c1\?token=t/);
+    assert.deepEqual(calls.slice(-2), [['k1', 'POST', '/work'], ['k1', 'POST', '/cli-auth/revoke-current']]);
+  }
+});
+test('when the owner says no, nothing is done', async () => {
+  const call = () => async (_method, path) => (path === '/cli-auth/challenges' ? { boardApiToken: 'k', approvalPath: '/x', pollPath: '/p', token: 't' } : { status: 'cancelled' });
+  await assert.rejects(withOwner(call, () => assert.fail('must not run'), { page: '', say: () => {}, waitMs: 1 }), /not approved/);
 });
