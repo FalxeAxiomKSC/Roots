@@ -2,10 +2,10 @@
 name: roots
 x-paperclip: &paperclip
   image: roots-paperclip
-  build: # the Paperclip image the PC already has, with a current Claude
+  build: # the Paperclip image the PC already has, with a newer Claude
     dockerfile_inline: |
       FROM ${PAPERCLIP_IMAGE:?set PAPERCLIP_IMAGE in .env}
-      RUN npm install --global --omit=dev @anthropic-ai/claude-code@latest playwright-core@1.66.1
+      RUN npm install --global --omit=dev @anthropic-ai/claude-code@2.1.358 playwright-core@1.66.1
   networks: [inside]
   environment: &env
     PAPERCLIP_HOME: /paperclip

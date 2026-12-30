@@ -1,7 +1,8 @@
 # Installs the company on this PC, asleep, up to the point where the owner starts it. Safe to run again after a failure.
 # usage, in this folder: powershell -ExecutionPolicy Bypass -File install.ps1
+# -StartOver clears an install that stopped half-way; it never clears a finished one.
 # With -PrepareOnly it stops before the two steps only the owner can do: making an account and signing in to Claude.
-param([string]$Image = '', [string]$PhoneName = '', [switch]$PrepareOnly)
+param([string]$Image = '', [string]$PhoneName = '', [switch]$PrepareOnly, [switch]$StartOver)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -39,9 +40,11 @@ Run 'Preparing the images (several minutes the first time)' { docker compose bui
 
 $ready = $false
 if (@(docker volume ls --format '{{.Name}}') -contains 'roots_company') {
-  $ready = Works { docker compose run --rm --no-deps --entrypoint test set-up -e /company/.set-up }
-  # Without that mark an earlier try stopped half-way. It never ran, so it holds no work.
-  if (-not $ready) { Run 'Clearing the earlier try' { docker compose --profile set-up down --volumes } }
+  $mark = "$(docker compose run --rm --no-deps --entrypoint sh set-up -c 'if [ -e /company/.set-up ]; then echo yes; else echo no; fi')".Trim()
+  if ($mark -eq 'yes') { $ready = $true }
+  elseif ($mark -ne 'no') { throw 'Could not see whether the company is installed already. Nothing was changed. Try again in a minute.' }
+  elseif (-not $StartOver) { throw 'An earlier install stopped half-way. To clear it and install again, add -StartOver. Nothing was changed.' }
+  else { Run 'Clearing the half-finished install' { docker compose --profile set-up down --volumes } }
 }
 if (-not $ready) { Run 'Loading the company, asleep' { docker compose run --rm set-up } }
 Run 'Opening Paperclip' { docker compose up -d }

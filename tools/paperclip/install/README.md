@@ -5,7 +5,8 @@ This makes a **new** Paperclip beside the old one. The old one is only stopped; 
 You need this kit folder and Docker Desktop, running. Commands are for PowerShell, in the kit folder.
 
 1. **Install.** This stops the old company, loads the new one asleep, opens the page where you make your account and claim
-   the company, and signs in to Claude on your plan. If it stops half-way, run it again.
+   the company, and signs in to Claude on your plan. Running it again is safe. If it
+   says an earlier install stopped half-way, add `-StartOver`; that never clears a finished one.
    ```powershell
    powershell -ExecutionPolicy Bypass -File install.ps1
    ```
