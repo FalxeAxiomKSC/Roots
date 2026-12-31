@@ -1,106 +1,147 @@
-# Brings an installed company up to date and says why agents were waiting. If agents could see the secrets until now, it
-# also makes new ones. Paperclip restarts only if it has to; a run that was under way then starts again.
-param([Parameter(Mandatory = $true)][string]$From, [string]$Kit = 'E:\roots-kit', [switch]$Review)
+# The one command for every change to the company: double-click update.cmd, or run update.ps1.
+# It fetches the newest version, tests it inside the company's own container beside the one in use, and switches only
+# if everything passes. If the company is not well afterwards, it puts the old version back by itself.
+#   -Force installs again although nothing is new; -Review also replaces a review skill that was improved here.
+param([string]$Kit = $PSScriptRoot, [string]$Branch = 'claude/keen-faraday-lb2k7z', [string]$Zip = '', [switch]$Force, [switch]$Review)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Set-Location $Kit
-
-$files = @(
-  @('paperclip/plan-gate/pace.mjs', 'rules/paperclip/plan-gate/pace.mjs', '539b2b8baea889593b761c5c33e5be41b7c87782339a0a49db2d7421948e5bce'),
-  @('paperclip/plan-gate/why.mjs', 'rules/paperclip/plan-gate/why.mjs', 'edc8f42d5dc1838ef0f29adb75075cccd696874035608729833e5333aacbbd17'),
-  @('paperclip/plan-gate/gate.mjs', 'rules/paperclip/plan-gate/gate.mjs', '6d321f055231e70b587f72135215334b23fbced4a49701da0bcca4965f75c772'),
-  @('paperclip/way-out/way-out.mjs', 'rules/paperclip/way-out/way-out.mjs', '2d3b19deb61dfd83b02fa10274e50342adcd9bfdb0de38e948f30cae53900f4f'),
-  @('usage-guard/usage_check.py', 'rules/usage-guard/usage_check.py', 'a8de9728703de59268d06abee0f02de5182194adacc2ba8084e7c5d23e737222'),
-  @('paperclip/install/compose.yml', 'compose.yml', '8d751425c10beaed52e341ac2ed4e4b4ce366d3db273225809955c9460347e6a'),
-  @('paperclip/install/install.ps1', 'install.ps1', '4134b286c05a3a92b14cc85e9f4fd30953fdea34fc7136aa1e4a47f50cf76b84')
-)
-# The review skill may have been improved here since. Its scripts are renewed only while they are still as they first came.
+$repo = 'FalxeAxiomKSC/Roots'
+$work = Join-Path $Kit 'update'
+$next = Join-Path $Kit 'rules/next' # the container sees it as /rules/next
+$old = Join-Path $work 'before'
 $skill = 'rules/paperclip/company-review'
-$first = @(
-  @('review.mjs', '0274f13214661b7892bffdaaefe25493f1bdba3d4866c538b0fd847943df1d9f'),
-  @('checks.mjs', 'b5f733f8c0714f42fd9488f847ac297a65c84f20ee95176924f94cb2f277a00b'),
-  @('ledger.mjs', '6f61ebfa813aa3c5a8b1d59ed332f98dbdf8b4e9816c791ca6379480e8f24498'),
-  @('collect.mjs', '84e6bae836f9a6d59f761996dace826b2b0411d4fec8e15cb03edd4a9b162f28'),
-  @('cases.mjs', '4f02e5e2581ffc73f375339dc3fef0421c60a93e7273ae21dabc1d3182dff241')
-)
-$missing = -not (Test-Path "$skill/review.mjs")
-$asItCame = -not $missing -and -not ($first | Where-Object { (Get-FileHash "$skill/$($_[0])").Hash -ne $_[1] })
-if ($Review -or $missing -or $asItCame) {
-  $files += @(
-    @('paperclip/company-review/review.mjs', 'rules/paperclip/company-review/review.mjs', 'd217bfff02ae1e018d715f535db5e6ccb03a05ac6286301d382c368ff42bc7c0'),
-    @('paperclip/company-review/checks.mjs', 'rules/paperclip/company-review/checks.mjs', '9afee89590e0b88507dba245f2f54f1ecc2c85abfcd506b67adaee8c0a0cd5d7'),
-    @('paperclip/company-review/ledger.mjs', 'rules/paperclip/company-review/ledger.mjs', 'a3cdae73594ee52c3a13abc24f180394d42c816c2500c275a54a9d9ab61c4648'),
-    @('paperclip/company-review/collect.mjs', 'rules/paperclip/company-review/collect.mjs', 'b451624af850df9251f84368103f9886f3dc4fd84b2b6d4494f5cd47b24aa834'),
-    @('paperclip/company-review/cases.mjs', 'rules/paperclip/company-review/cases.mjs', 'f6a633d0b0075a9f8ae79b03a37df5c55ababc0a807c34ae0b280739759a5b8c')
-  )
-}
-if ($Review -or $missing) {
-  $files += @(
-    @('paperclip/company-review/SKILL.md', '.claude/skills/company-review/SKILL.md', 'bf16520dddcec9477f8b2f6aa9b1fcece99956d4bb221645a43e2b269eebbfdc'),
-    @('paperclip/company-review/review.ps1', 'review.ps1', '540fd1dc06595c7258d8684c18af2350cb6650f3274b2e9b8c326a0cf4893ffb')
-  )
-}
-foreach ($file in $files) {
-  $null = New-Item -ItemType Directory -Force (Join-Path $Kit (Split-Path $file[1]))
-  Invoke-WebRequest "$From/$($file[0])" -OutFile "$($file[1]).new" -UseBasicParsing
-  if ((Get-FileHash "$($file[1]).new").Hash -ne $file[2]) { throw "$($file[0]) did not arrive intact. Nothing was changed." }
-}
+$mark = Join-Path $Kit 'version.json'
+$have = if (Test-Path $mark) { [IO.File]::ReadAllText($mark) | ConvertFrom-Json }
 
-$gate = 'rules/paperclip/plan-gate/gate.mjs'
-# Agents are started through the gate, so it must be allowed to run before it replaces the one in use.
-if ($env:OS -ne 'Windows_NT') { chmod +x "$gate.new" }
-docker compose exec -T -u node paperclip test -x "/$gate.new"
-if ($LASTEXITCODE -ne 0) { throw 'The new gate could not be run inside Paperclip. Nothing was changed.' }
-
+function Step($text) { Write-Host "`n== $text" -ForegroundColor Green }
+function Clear-Folder($path) { if (Test-Path $path) { Remove-Item $path -Recurse -Force }; $null = New-Item -ItemType Directory -Force $path }
+function Get-Mark($folder) { (Get-ChildItem $folder -File | Sort-Object Name | ForEach-Object { (Get-FileHash $_.FullName).Hash }) -join '' }
 function New-Secret {
   $bytes = New-Object byte[] 32
   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
   -join ($bytes | ForEach-Object { $_.ToString('x2') })
 }
-$leaked = -not (Select-String -Path $gate -Pattern 'BETTER_AUTH_SECRET' -Quiet) -or -not (Select-String -Path .env -Pattern '^AGENT_SECRET=' -Quiet)
-if ($leaked) {
-  $settings = @(Get-Content .env | Where-Object { $_ -notmatch '^(SECRET|AUTH_SECRET|AGENT_SECRET)=' })
-  $settings += "AUTH_SECRET=$(New-Secret)", "AGENT_SECRET=$(New-Secret)"
-  [IO.File]::WriteAllText((Join-Path $Kit '.env'), ($settings -join "`n") + "`n")
+
+Step 'Fetching the newest version'
+if ($Zip) { $id = (Get-FileHash $Zip).Hash.ToLower(); $what = 'a local file' }
+else {
+  $newest = Invoke-RestMethod "https://api.github.com/repos/$repo/commits/$([uri]::EscapeDataString($Branch))" -UseBasicParsing
+  $id = $newest.sha; $what = ($newest.commit.message -split "`n")[0]
 }
-# Gates from before this change can wait for ever behind a marker that a restart left behind.
-$stuck = -not (Select-String -Path $gate -Pattern 'startOf' -Quiet)
+if ($have -and $have.id -eq $id -and -not $Force) { Write-Host 'Nothing new. The company already has the newest version.'; exit 0 }
+Write-Host $what
+Clear-Folder $work
+if (-not $Zip) { $Zip = Join-Path $work 'new.zip'; Invoke-WebRequest "https://codeload.github.com/$repo/zip/$id" -OutFile $Zip -UseBasicParsing }
+Expand-Archive $Zip (Join-Path $work 'new') -Force
+$new = Join-Path (Get-ChildItem (Join-Path $work 'new') -Directory | Select-Object -First 1).FullName 'tools'
+
+Step 'Testing it inside your Docker, beside the version in use'
+if (-not "$(docker compose ps --status running -q paperclip)".Trim()) { throw 'The company is not running. Start it in Docker Desktop, then run this again. Nothing was changed.' }
+Clear-Folder $next
+Copy-Item (Join-Path $new 'paperclip'), (Join-Path $new 'usage-guard') $next -Recurse
+if ($env:OS -ne 'Windows_NT') { chmod -R a+rX $next; chmod a+x "$next/paperclip/plan-gate/gate.mjs" }
+Copy-Item (Join-Path $new 'paperclip/install/compose.yml') 'compose.next.yml' -Force
+docker compose -f compose.next.yml config --quiet
+$good = $LASTEXITCODE -eq 0
+Remove-Item 'compose.next.yml'
+if ($good) {
+  docker compose exec -T -u node paperclip sh -c 'cd /rules/next/paperclip && test -x plan-gate/gate.mjs && env -u HTTPS_PROXY -u HTTP_PROXY node --test --test-reporter=dot plan-gate/*.test.mjs way-out/*.test.mjs company-review/*.test.mjs'
+  $good = $LASTEXITCODE -eq 0
+}
+if (-not $good) { Remove-Item $next -Recurse -Force; throw 'The new version did not pass its tests here. Nothing was changed. Send Claude the lines above.' }
+
+Step 'Switching over'
+$gate = 'rules/paperclip/plan-gate/gate.mjs'
 $reader = 'rules/paperclip/way-out/way-out.mjs'
+$leaked = -not (Select-String -Path $gate -Pattern 'BETTER_AUTH_SECRET' -Quiet) -or -not (Select-String -Path .env -Pattern '^AGENT_SECRET=' -Quiet)
+# Gates from before that change can wait for ever behind a marker that a restart left behind.
+$stuck = -not (Select-String -Path $gate -Pattern 'startOf' -Quiet)
+# The review skill may have been improved here. Then it stays, unless -Review asks for the new one.
+$shipped = 'B5F733F8C0714F42FD9488F847AC297A65C84F20EE95176924F94CB2F277A00B', '9AFEE89590E0'
+$own = $false
+if (Test-Path "$skill/checks.mjs") {
+  if ($have) { $own = $have.skill -ne (Get-Mark $skill) }
+  else { $now = (Get-FileHash "$skill/checks.mjs").Hash; $own = -not ($shipped | Where-Object { $now.StartsWith($_) }) }
+}
+if ($Review) { $own = $false }
+
+$null = New-Item -ItemType Directory -Force $old, '.claude/skills/company-review'
+$scripts = 'install.ps1', 'preview.ps1', 'update.ps1', 'update.cmd'
+$kept = @('compose.yml', 'sites.json', '.env', 'review.ps1') + $scripts | Where-Object { Test-Path $_ }
+Copy-Item $kept $old
+Copy-Item 'rules/paperclip', 'rules/usage-guard' $old -Recurse
 $oldReader = (Get-FileHash $reader).Hash
-foreach ($file in $files) { Move-Item "$($file[1]).new" $file[1] -Force }
+$composeChanged = (Get-FileHash 'compose.yml').Hash -ne (Get-FileHash "$next/paperclip/install/compose.yml").Hash
 
-# Websites no longer wait for approval. A list that already has "blocked" was opened before, and is left as the owner has it.
-$sites = Join-Path $Kit 'sites.json'
-$list = [IO.File]::ReadAllText($sites) | ConvertFrom-Json
-$opening = $list.PSObject.Properties.Name -notcontains 'blocked'
-if ($opening) {
-  Copy-Item $sites "$sites.before" -Force
-  $list.sources = @('*')
-  $list | Add-Member -NotePropertyName blocked -NotePropertyValue @()
-  [IO.File]::WriteAllText($sites, ($list | ConvertTo-Json -Depth 5) + "`n")
-  foreach ($old in 'sites.ps1', 'rules/paperclip/way-out/approved.mjs') { if (Test-Path $old) { Remove-Item $old } }
+function Test-Company {
+  foreach ($try in 1..60) {
+    try { $null = Invoke-WebRequest 'http://localhost:3100/api/health' -UseBasicParsing -TimeoutSec 5; break } catch { if ($try -eq 60) { return 'Paperclip does not answer' } }
+    Start-Sleep -Seconds 2
+  }
+  $sites = "$(docker compose exec -T -u node paperclip curl -s --noproxy '*' --max-time 10 http://way-out:8118/sites)"
+  if ($sites -notmatch '"sites"') { return 'the website reader does not answer' }
+  # Starts "env" exactly as an agent would be started, and counts the secrets it was given.
+  $seen = "$(docker compose exec -T -u node paperclip sh -c 'ROOTS_CLAUDE=env node /rules/paperclip/plan-gate/gate.mjs | grep -cE ^BETTER_AUTH_SECRET=\|^PAPERCLIP_AGENT_JWT_SECRET=')".Trim()
+  if ($seen -ne '0') { return "agents may receive the secrets (answer: $seen)" }
+  docker compose exec -T -u node paperclip /rules/paperclip/plan-gate/gate.mjs --version | Out-Host
+  if ($LASTEXITCODE -ne 0) { return 'agents cannot start Claude' }
+}
+function Start-Company([bool]$Restart, [bool]$RestartReader, [bool]$Build = $composeChanged) {
+  # Other lines in compose.yml can mean other images. What has not changed is not built again.
+  if ($Build) { docker compose build }
+  docker compose up -d
+  if ($LASTEXITCODE -ne 0) { throw 'Docker could not start the company' }
+  if ($Restart) { docker compose restart paperclip }
+  if ($RestartReader) { docker compose restart way-out }
 }
 
-Write-Host "`nBefore the update:"
+try {
+  foreach ($folder in Get-ChildItem "$next/paperclip" -Directory) {
+    if ($own -and $folder.Name -eq 'company-review') { continue }
+    $null = New-Item -ItemType Directory -Force "rules/paperclip/$($folder.Name)"
+    Copy-Item "$($folder.FullName)/*" "rules/paperclip/$($folder.Name)" -Recurse -Force
+  }
+  Copy-Item "$next/usage-guard/*" 'rules/usage-guard' -Recurse -Force
+  Copy-Item "$next/paperclip/install/compose.yml" 'compose.yml' -Force
+  if (-not $own) {
+    Copy-Item "$next/paperclip/company-review/SKILL.md" '.claude/skills/company-review/SKILL.md' -Force
+    Copy-Item "$next/paperclip/company-review/review.ps1" 'review.ps1' -Force
+  }
+  if ($leaked) {
+    $settings = @(Get-Content .env | Where-Object { $_ -notmatch '^(SECRET|AUTH_SECRET|AGENT_SECRET)=' })
+    $settings += "AUTH_SECRET=$(New-Secret)", "AGENT_SECRET=$(New-Secret)"
+    [IO.File]::WriteAllText((Join-Path $Kit '.env'), ($settings -join "`n") + "`n")
+  }
+  # Websites no longer wait for approval. A list that already has "blocked" is left as the owner has it.
+  $list = [IO.File]::ReadAllText((Join-Path $Kit 'sites.json')) | ConvertFrom-Json
+  if ($list.PSObject.Properties.Name -notcontains 'blocked') {
+    $list.sources = @('*')
+    $list | Add-Member -NotePropertyName blocked -NotePropertyValue @()
+    [IO.File]::WriteAllText((Join-Path $Kit 'sites.json'), ($list | ConvertTo-Json -Depth 5) + "`n")
+  }
+  Start-Company ($stuck -and -not $leaked) ((Get-FileHash $reader).Hash -ne $oldReader)
+  $wrong = Test-Company
+} catch { $wrong = "$_" }
+
+if ($wrong) {
+  Step "Putting the old version back, because: $wrong"
+  Copy-Item "$old/paperclip", "$old/usage-guard" 'rules' -Recurse -Force
+  # Written into the same files, because Docker holds on to the file it was given.
+  foreach ($name in $kept) { [IO.File]::WriteAllBytes((Join-Path $Kit $name), [IO.File]::ReadAllBytes((Join-Path $old $name))) }
+  Remove-Item $next -Recurse -Force
+  Start-Company $false $true
+  $still = Test-Company
+  if ($still) { throw "The old version is back, but $still. Send Claude all the lines above." }
+  throw 'The old version is back and running. Send Claude the lines above.'
+}
+
+foreach ($name in $scripts) { Copy-Item "$next/paperclip/install/$name" $name -Force }
+Remove-Item $next -Recurse -Force
+foreach ($name in 'new', 'new.zip') { if (Test-Path "$work/$name") { Remove-Item "$work/$name" -Recurse -Force } }
+$skillMark = if ($own) { 'changed here' } else { Get-Mark $skill }
+[IO.File]::WriteAllText($mark, (@{ id = $id; skill = $skillMark } | ConvertTo-Json) + "`n")
 docker compose exec -T -u node paperclip node /rules/paperclip/plan-gate/why.mjs
-docker compose up -d
-if ($stuck -and -not $leaked) { docker compose restart paperclip }
-if ($LASTEXITCODE -eq 0 -and (Get-FileHash $reader).Hash -ne $oldReader) { docker compose restart way-out }
-if ($LASTEXITCODE -ne 0) { throw 'Paperclip did not start again. Send Claude the lines above.' }
-foreach ($try in 1..60) {
-  Start-Sleep -Seconds 2
-  try { $null = Invoke-WebRequest 'http://localhost:3100/api/health' -UseBasicParsing -TimeoutSec 5; $up = $true; break } catch { $up = $false }
-}
-if (-not $up) { throw 'Paperclip does not answer yet. Wait a minute and open http://localhost:3100.' }
-
-# Asked of the reader itself, so that this is what it does and not only what the file says.
-$now = "$(docker compose exec -T -u node paperclip curl -s --noproxy '*' --max-time 10 http://way-out:8118/sites)"
-if ($opening -and $now -notmatch '"sites":\["\*"\]') { throw "The reader did not open (answer: $now). Send Claude this line." }
-
-# Starts "env" exactly as an agent would be started, and counts the secrets it was given.
-$seen = "$(docker compose exec -T -u node paperclip sh -c 'ROOTS_CLAUDE=env node /rules/paperclip/plan-gate/gate.mjs | grep -cE ^BETTER_AUTH_SECRET=\|^PAPERCLIP_AGENT_JWT_SECRET=')".Trim()
-if ($seen -ne '0') { throw "Agents may still receive the secrets (answer: $seen). Send Claude this line." }
-if ($opening) { Write-Host "`nAgents can now read any public website, at the same slow pace and daily limits. No approval is needed." }
-if ($leaked) { Write-Host "`nDone. Both secrets are new, and agents do not receive them. Sign in to Paperclip again." -ForegroundColor Green }
-elseif ($stuck) { Write-Host "`nDone. Paperclip has restarted, and agents do not receive the secrets." -ForegroundColor Green }
-else { Write-Host "`nDone. Agents do not receive the secrets, and Paperclip did not have to restart." -ForegroundColor Green }
+if ($own) { Write-Host 'Your own improvements to the review skill were kept.' }
+if ($leaked) { Write-Host 'Both secrets are new. Sign in to Paperclip again.' }
+Write-Host "`nDone: $what" -ForegroundColor Green
