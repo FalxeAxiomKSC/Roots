@@ -14,7 +14,7 @@ cp "$here/install/README.md" "$kit/START-HERE.md"
 for file in "$private"/*; do
   case $(basename "$file") in
     options.json) cp "$file" "$kit/start/" ;;
-    sites.json) cp "$file" "$kit/" ;;
+    sites.json|*.ps1) cp "$file" "$kit/" ;;
     *) cp -r "$file" "$kit/rules/" ;;
   esac
 done
