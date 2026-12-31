@@ -4,10 +4,13 @@ const OPEN = ['todo', 'in_progress', 'in_review', 'blocked'];
 const sum = (list, value) => list.reduce((total, item) => total + value(item), 0);
 const group = (list, key) => Map.groupBy(list, key);
 const hours = (s, then) => (s.now - then) / HOUR;
-const holding = ({ plan: p }) => !p || p.fiveHour >= 0.6 || p.week >= 0.85 || p.ahead >= 3 || p.windowAhead >= 0.25;
+const holding = ({ plan: p }) => !p || p.fiveHour >= 0.6 || (p.agents ?? p.week) >= (p.limit ?? 0.85) || p.ahead >= 3 || p.windowAhead >= 0.25;
 
 const recent = (s, then) => then && hours(s, then) <= s.hours;
 const runsOf = (s) => s.runs.filter((r) => recent(s, r.createdAt));
+// A restart of the container loses the runs of several agents in the same moment. That is no fault of any of them.
+const byRestart = (s, run) => run.error === 'process_lost' && s.runs.some((r) => r.error === 'process_lost' && r.agent !== run.agent && Math.abs(r.finishedAt - run.finishedAt) < 120_000);
+const failuresOf = (s) => runsOf(s).filter((r) => ['failed', 'timed_out'].includes(r.status) && !byRestart(s, r));
 const loadOf = (s, tasks) => tasks.filter((t) => t.agent && ['todo', 'in_progress', 'blocked'].includes(t.status));
 // A comment on a task that never started is not work on it.
 const lastSign = (t) => (t.lastRunAt ? Math.max(t.lastRunAt, t.lastCommentAt ?? 0) : t.readySince ?? t.createdAt);
@@ -24,7 +27,7 @@ const isMisblocked = (s, t) => t.status === 'blocked' && (t.blockers.length
 // better: which way is good.
 export const METRICS = {
   finished: { better: 'up', needs: ['tasks'], of: (s, by) => s.tasks.filter((t) => t.status === 'done' && recent(s, t.completedAt) && by(t.agent)).length },
-  failedRuns: { better: 'down', needs: ['runs'], of: (s, by) => runsOf(s).filter((r) => ['failed', 'timed_out'].includes(r.status) && by(r.agent)).length },
+  failedRuns: { better: 'down', needs: ['runs'], of: (s, by) => failuresOf(s).filter((r) => by(r.agent)).length },
   emptyWakes: { better: 'down', needs: ['runs'], of: (s, by) => runsOf(s).filter((r) => r.status === 'succeeded' && !r.acted && by(r.agent)).length },
   tokens: { better: 'down', needs: ['runs'], of: (s, by) => sum(runsOf(s).filter((r) => by(r.agent)), (r) => r.tokens) },
   openTasks: { better: 'down', needs: ['tasks'], of: (s, by) => loadOf(s, s.tasks).filter((t) => by(t.agent)).length },
@@ -61,7 +64,7 @@ export function check(s) {
     say('stalled', who, `stalled@${who}`, 3, oldest(tasks.map((t) => lastSign(t))), `${who} has ${tasks.length} open task(s) nobody is working on: ${tasks.slice(0, 4).map((t) => `${t.key} (${why(t)})`).join('; ')}`);
   });
   const fresh = runsOf(s);
-  each(fresh.filter((r) => ['failed', 'timed_out'].includes(r.status)), (r) => r.agent, (who, runs) => {
+  each(failuresOf(s), (r) => r.agent, (who, runs) => {
     const all = fresh.filter((r) => r.agent === who).length;
     if (runs.length >= 3 && runs.length / all >= 0.3) say('failing', who, `failedRuns@${who}`, 3, oldest(runs.map((r) => r.createdAt)), `${runs.length} of ${who}'s ${all} runs failed: ${[...new Set(runs.map((r) => r.error ?? r.status))].slice(0, 3).join(', ')}`);
   });

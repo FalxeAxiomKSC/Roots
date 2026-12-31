@@ -41,7 +41,7 @@ function readPlan(home, now) {
   if (!plan || plan.failed) return null;
   const aheadOf = (name) => { const earned = json(name)?.earnedAt; return earned ? (earned * 1000 - now) / HOUR : 0; };
   const ahead = aheadOf('pace.json');
-  return { fiveHour: plan.fiveHour, week: plan.week, at: plan.at, ahead: Math.max(0, ahead), windowAhead: Math.max(0, aheadOf('window-pace.json')), saved: Math.max(0, -ahead), daysLeft: (plan.weekResetsAt * 1000 - now) / HOUR / 24 };
+  return { fiveHour: plan.fiveHour, week: plan.week, agents: plan.agents, limit: plan.limit, at: plan.at, ahead: Math.max(0, ahead), windowAhead: Math.max(0, aheadOf('window-pace.json')), saved: Math.max(0, -ahead), daysLeft: (plan.weekResetsAt * 1000 - now) / HOUR / 24 };
 }
 
 export function connect() {

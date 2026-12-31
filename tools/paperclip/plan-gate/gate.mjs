@@ -3,11 +3,12 @@
 // It starts claude only when the Claude plan has room, a few at a time, and otherwise keeps
 // the wake waiting, so no wake is lost. If the plan cannot be read, nothing starts.
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aheadHours, nextPace, nextWindowPace, WEEK_LIMIT, WINDOW_HOLD, WINDOW_LIMIT, WINDOW_SLOWER } from './pace.mjs';
+import { aheadHours, nextPace, nextWindowPace, WINDOW_HOLD, WINDOW_LIMIT, WINDOW_SLOWER } from './pace.mjs';
+import { readRuns, runCosts, splitUse } from './share.mjs';
 
 const env = process.env;
 // Paperclip hands its whole environment to every run. With these an agent could pass for any other, so they stop here.
@@ -33,6 +34,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const planFile = join(STATE, 'plan.json');
 const paceFile = join(STATE, 'pace.json');
 const windowFile = join(STATE, 'window-pace.json');
+const readingsFile = join(STATE, 'readings.jsonl');
 
 function load(file) {
   try {
@@ -88,6 +90,30 @@ const askReader = () => new Promise((done) => {
   });
 });
 
+// Notes this reading, and divides the week between the agents and the owner with the readings of the last two weeks.
+async function divide({ week, weekResetsAt, at }) {
+  const now = at / 1000;
+  let readings = [];
+  try {
+    readings = readFileSync(readingsFile, 'utf8').split('\n').filter(Boolean).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } })
+      .filter((r) => r.at > now - 14 * 86_400 && r.at < now).sort((a, b) => a.at - b.at);
+  } catch { /* the first one */ }
+  const reading = { at: now, week, weekResetsAt };
+  if (!Number.isFinite(weekResetsAt)) return splitUse([reading], null);
+  appendFileSync(readingsFile, `${JSON.stringify(reading)}\n`);
+  const working = readdirSync(STATE).filter((name) => /^slot-\d+$/.test(name)).flatMap((name) => {
+    try {
+      const file = join(STATE, name); const [owner, start] = readFileSync(file, 'utf8').split(' ');
+      return start && startOf(owner) === start ? [statSync(file).mtimeMs / 1000] : [];
+    } catch { return []; }
+  });
+  try {
+    return splitUse([...readings, reading], runCosts(await readRuns(), working, now));
+  } catch (error) {
+    return { ...splitUse([reading], null), unread: error.message };
+  }
+}
+
 async function readPlan() {
   const saved = savedPlan();
   if (saved) return saved;
@@ -99,6 +125,7 @@ async function readPlan() {
     const plan = await askReader() || { failed: true };
     plan.at = Date.now();
     if (!plan.failed) {
+      Object.assign(plan, await divide(plan));
       save(paceFile, nextPace(load(paceFile), plan, plan.at / 1000));
       save(windowFile, nextWindowPace(load(windowFile), plan, plan.at / 1000));
     }
@@ -124,10 +151,11 @@ process.on('exit', () => slot && rmSync(slot, { force: true }));
 
 async function whyWait() {
   const plan = await readPlan();
+  const percent = (part) => `${Math.round(part * 100)}%`;
   if (plan.failed) return 'the plan cannot be read';
   if (plan.busy) return 'the plan is being read';
   if (plan.fiveHour >= WINDOW_LIMIT) return `the 5-hour limit is ${Math.round(plan.fiveHour * 100)}% used`;
-  if (plan.week >= WEEK_LIMIT) return `the weekly limit is ${Math.round(plan.week * 100)}% used`;
+  if (plan.agents >= plan.limit) return `the agents' share of the week is used: ${percent(plan.agents)} of ${percent(plan.limit)}, with everyone's use at ${percent(plan.week)}`;
   const ahead = aheadHours(load(paceFile), Date.now() / 1000);
   if (ahead >= AHEAD_HOLD) return `the week is ${Math.round(ahead)} hours ahead of its pace`;
   const early = aheadHours(load(windowFile), Date.now() / 1000);

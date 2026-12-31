@@ -32,7 +32,9 @@ export function healthy() {
 
 const of = (s, key) => s.tasks.find((t) => t.key === key);
 const runs = (s, name, count, more) => {
-  for (let i = 0; i < count; i++) s.runs.push({ ...s.runs[0], id: `x${name}${i}`, agent: name, ...more });
+  const made = Array.from({ length: count }, (_, i) => ({ ...s.runs[0], id: `x${name}${i}`, agent: name, ...more }));
+  s.runs.push(...made);
+  return made;
 };
 // [the check that must speak, what is wrong, how to make it so, and the same thing just short of a problem]
 export const CASES = [
@@ -43,6 +45,11 @@ export const CASES = [
     (s) => Object.assign(of(s, 'T-6'), { createdAt: ago(20) }), (s) => Object.assign(of(s, 'T-6'), { createdAt: ago(11) })],
   ['failing', 'one agent fails again and again',
     (s) => runs(s, 'Maker One', 3, { status: 'failed', error: 'adapter_failed' }), (s) => runs(s, 'Maker One', 2, { status: 'failed', error: 'adapter_failed' })],
+  ['failing', 'one agent loses its runs again and again while the others go on',
+    (s) => runs(s, 'Maker One', 3, { status: 'failed', error: 'process_lost' }).forEach((r, i) => { r.finishedAt = ago(3 - i); }),
+    (s) => { // the same number of runs, lost with another agent's in the same moments: the container was restarted
+      for (const who of ['Maker One', 'Maker Two']) runs(s, who, 3, { status: 'failed', error: 'process_lost' }).forEach((r, i) => { r.finishedAt = ago(3 - i) + (who === 'Maker Two' ? 20_000 : 0); });
+    }],
   ['waiting-with-room', 'an agent waits at the gate although the plan has room',
     (s) => runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }),
     (s) => { runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }); s.plan.fiveHour = 0.8; }],

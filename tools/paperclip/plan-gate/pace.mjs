@@ -1,13 +1,13 @@
 // Spreads what is left of the plan over the hours that are left, for the week and for the 5-hour window alike. Every point
-// used, by the agents or by the owner, has to be earned back at the rate of that moment. Hours without use are saved up and
-// make later points cheaper. Times are in seconds.
+// used has to be earned back at the rate of that moment. Hours without use are saved up and make later points cheaper.
+// In the week only what the agents used counts (see share.mjs); in the 5-hour window what everyone used. Times are in seconds.
+import { AGENTS_LIMIT } from './share.mjs';
+
 const HOUR = 3600;
-export const WEEK_LIMIT = 0.85;
 export const WINDOW_LIMIT = 0.75; // work under way can then end below 90%
 export const WINDOW_SLOWER = 0.25; // hours ahead of the window's pace: one at a time
 export const WINDOW_HOLD = 0.5;
 const WEEK = {
-  limit: WEEK_LIMIT,
   spare: 1, // reach the limit just before the reset, with room for a late reading or a slow start
   mostSaved: 15, // hours; what a quiet night leaves can be used at full speed the next day
   mostAhead: 10, // hours; a burst by the owner must not stop the agents for days
@@ -26,9 +26,14 @@ function next(before, { used, resetsAt }, now, { limit, spare, mostSaved, mostAh
   return { used: Math.max(used, before.used), resetsAt, earnedAt };
 }
 
-export function nextPace(before, { week, weekResetsAt }, now) {
-  const pace = next(before && { ...before, used: before.week }, { used: week, resetsAt: weekResetsAt }, now, WEEK);
-  return pace && { week: pace.used, resetsAt: pace.resetsAt, earnedAt: pace.earnedAt };
+// week: what everyone used; agents: their part of it; limit: how far that part may go. A pace without a part is from before
+// the two were told apart. It charged the agents for the owner's use as well, so it is not carried over.
+export function nextPace(before, { week, agents = week, limit = AGENTS_LIMIT, weekResetsAt }, now) {
+  const known = same(before && { ...before, used: before.week }, week, weekResetsAt) && before.agents !== undefined;
+  // A correction downwards is taken over as it is; the use after it is charged as usual.
+  const used = known && agents < before.agents - 0.01 ? agents : before?.agents;
+  const pace = next(known ? { ...before, used } : null, { used: agents, resetsAt: weekResetsAt }, now, { ...WEEK, limit });
+  return pace && { week: known ? Math.max(week, before.week) : week, agents: pace.used, resetsAt: pace.resetsAt, earnedAt: pace.earnedAt };
 }
 
 // A window is known to have begun empty five hours before its reset, so use from before the first reading counts too.

@@ -1,7 +1,7 @@
 // Remembers looks, proposals and what came of them, and judges from that both the changes and the skill itself.
 import { check, measure, METRICS } from './checks.mjs';
 
-export const VERSION = 2; // raise it with every change to the checks or the skill, so results can be compared
+export const VERSION = 3; // raise it with every change to the checks or the skill, so results can be compared
 const HOUR = 3600_000;
 const JUDGED = ['worked', 'partly', 'no effect', 'worse'];
 export const newLedger = () => ({ looks: [], changes: [], misses: [] });

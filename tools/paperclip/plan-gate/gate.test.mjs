@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -32,7 +32,7 @@ appendFileSync('${dir}/reads', 'x'); appendFileSync('${dir}/reader-env', JSON.st
   mkdirSync(join(dir, 'state'));
   const env = {
     PATH: process.env.PATH, ROOTS_CLAUDE: claude, ROOTS_STATE_DIR: join(dir, 'state'),
-    ROOTS_PLAN_READER: reader ? readerFile : join(dir, 'missing'), ROOTS_POLL_MS: '100', ROOTS_FRESH_MS: '50',
+    ROOTS_PLAN_READER: reader ? readerFile : join(dir, 'missing'), ROOTS_RUNS: join(dir, 'runs.json'), ROOTS_POLL_MS: '100', ROOTS_FRESH_MS: '50',
   };
   const run = (args = ['-p'], extra = {}, input = 'hello') => {
     const child = spawn(process.execPath, [GATE, ...args], { env: { ...env, ...extra } });
@@ -43,11 +43,15 @@ appendFileSync('${dir}/reads', 'x'); appendFileSync('${dir}/reader-env', JSON.st
     child.stdin.on('error', () => {}); child.stdin.end(input);
     return child;
   };
+  const past = (readings, runs) => {
+    writeFileSync(join(dir, 'state', 'readings.jsonl'), readings.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    writeFileSync(join(dir, 'runs.json'), JSON.stringify(runs));
+  };
   const ran = () => (existsSync(join(dir, 'ran')) ? readFileSync(join(dir, 'ran'), 'utf8') : '');
   const reads = () => (existsSync(join(dir, 'reads')) ? readFileSync(join(dir, 'reads'), 'utf8').length : 0);
   const readerSaw = () => readFileSync(join(dir, 'reader-env'), 'utf8');
   const leave = (name, text) => writeFileSync(join(dir, 'state', name), text);
-  return { run, ran, reads, now, readerSaw, leave, state: join(dir, 'state') };
+  return { run, past, ran, reads, now, readerSaw, leave, state: join(dir, 'state') };
 }
 
 test('with room, claude runs with its input and its exit code comes back', async () => {
@@ -179,6 +183,45 @@ for (const [points, said, together] of [[5, /ahead of its pace/, null], [3, /^$/
     if (together !== null) assert.equal(/start hello\nstart hello/.test(t.ran()), together);
   });
 }
+// The agents used 5 points at night, alone. Since then only the owner used the plan.
+for (const [owner, week, waits] of [
+  ['8 points', 0.83, null], ['13 points, so the agents have 82 instead of 85', 0.88, null],
+  ['20 points, so everyone together is at the limit', 0.95, /share of the week is used/],
+]) {
+  test(`the owner used ${owner}: ${waits ? 'agents wait' : 'agents go on'}`, async () => {
+    const t = setup(); const now = Date.now() / 1000; const weekResetsAt = now + 20 * 3600;
+    t.past([{ at: now - 72_000, week: 0.7, weekResetsAt }, { at: now - 54_000, week: 0.75, weekResetsAt }], [{ session: 'a', end: now - 54_000, seconds: 18_000, cost: 50 }]);
+    t.now(0.1, week, weekResetsAt);
+    const child = t.run();
+    if (waits) { await wait(600); child.kill(); await child.code; assert.equal(t.ran(), ''); assert.match(child.said, waits); }
+    else {
+      const late = setTimeout(() => child.kill('SIGKILL'), 5000);
+      assert.equal(await child.code, 0, child.said);
+      clearTimeout(late);
+    }
+    const plan = JSON.parse(readFileSync(join(t.state, 'plan.json'), 'utf8'));
+    assert.ok(Math.abs(plan.agents - 0.75) < 0.012, `${plan.agents}`);
+    assert.equal(readFileSync(join(t.state, 'readings.jsonl'), 'utf8').trim().split('\n').length >= 3, true);
+  });
+}
+test('a marker left by a restart is not taken for an agent at work', async () => {
+  const t = setup(); const now = Date.now() / 1000; const weekResetsAt = now + 20 * 3600;
+  t.past([{ at: now - 72_000, week: 0.7, weekResetsAt }, { at: now - 54_000, week: 0.75, weekResetsAt }], [{ session: 'a', end: now - 54_000, seconds: 18_000, cost: 50 }]);
+  t.leave('slot-2', `${process.pid} 1`);
+  utimesSync(join(t.state, 'slot-2'), now - 50_000, now - 50_000);
+  t.now(0.1, 0.8, weekResetsAt);
+  assert.equal(await t.run().code, 0);
+  assert.ok(JSON.parse(readFileSync(join(t.state, 'plan.json'), 'utf8')).agents < 0.77);
+});
+test('when the runs cannot be read, all use counts as the agents\' own', async () => {
+  const t = setup();
+  t.now(0.1, 0.85, Date.now() / 1000 + 20 * 3600);
+  const child = t.run();
+  await wait(600); child.kill(); await child.code;
+  assert.equal(t.ran(), '');
+  assert.match(child.said, /share of the week is used/);
+});
+
 // 3 hours of the window to go and 40 points left to 75%: a point has to last about 4 minutes.
 for (const [points, said, together] of [[10, /5-hour limit is \d+ minutes ahead of its pace/, null], [5, /^$/, false], [1, /^$/, true]]) {
   test(`${points} points of the 5-hour window used at once: ${together === null ? 'the next wake waits' : together ? 'agents work together' : 'one at a time'}`, async () => {

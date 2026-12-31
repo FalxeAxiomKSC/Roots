@@ -130,3 +130,24 @@ test('when a limit is emptied early the pace starts over, so later use is not fr
   const after = nextWindowPace(before, { fiveHour: 0, resetsAt: 5 * HOUR }, 3 * HOUR);
   assert.ok(aheadHours(nextWindowPace(after, { fiveHour: 0.5, resetsAt: 5 * HOUR }, 3 * HOUR), 3 * HOUR) > WINDOW_HOLD);
 });
+
+test('the owner\'s use does not hold the agents, until it lowers what is left for them', () => {
+  const at = { weekResetsAt: 58 * HOUR };
+  const start = nextPace(null, { ...at, week: 0.6, agents: 0.5, limit: 0.85 }, 0);
+  const owner = nextPace(start, { ...at, week: 0.66, agents: 0.5, limit: 0.85 }, 0);
+  assert.equal(aheadHours(owner, 0), 0);
+  const agents = nextPace(owner, { ...at, week: 0.67, agents: 0.51, limit: 0.85 }, 0);
+  near(aheadHours(agents, 0), 57 / 34);
+  const less = nextPace(owner, { ...at, week: 0.67, agents: 0.51, limit: 0.7 }, 0);
+  near(aheadHours(less, 0), 57 / 19);
+});
+test('a pace from before the owner was told apart is not carried over: what is left is spread over the hours left', () => {
+  const old = { week: 0.71, resetsAt: 40 * HOUR, earnedAt: 9.6 * HOUR };
+  assert.equal(aheadHours(nextPace(old, { week: 0.71, agents: 0.62, limit: 0.85, weekResetsAt: 40 * HOUR }, 0), 0), 0);
+});
+test('when the agents\' part turns out smaller than thought, later use is still charged', () => {
+  const at = { weekResetsAt: 58 * HOUR, limit: 0.85 };
+  const start = nextPace(null, { ...at, week: 0.7, agents: 0.7 }, 0);
+  const corrected = nextPace(start, { ...at, week: 0.7, agents: 0.6 }, 0);
+  near(aheadHours(nextPace(corrected, { ...at, week: 0.72, agents: 0.62 }, 0), 0), 2 * 57 / 23);
+});

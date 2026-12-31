@@ -54,7 +54,10 @@ Paperclip records plan usage as $0, so **its budgets will not stop these agents.
 Paperclip shows plan usage but does not hold agents back. Set `plan-gate/gate.mjs` as each agent's `command` and it
 stands in front of `claude`:
 
-- It starts an agent only while the 5-hour limit is under 75% used and the week under 85%, which leaves the owner room.
+- It starts an agent only while the 5-hour limit is under 75% used and the agents' own use of the week is under 85%.
+- The other 15 points are the owner's, and for runs that end a little late. The owner's use does not hold the agents until
+  it passes 10 points; then they get less, so that everyone together stays under 95%. `share.mjs` tells the two apart from
+  what each run cost. Until it can, or if the runs cannot be read, all use counts as the agents' own.
 - Otherwise the wake waits and goes on by itself after the reset. No wake is lost.
 - At most three agents run together (`ROOTS_MAX_RUNNING`), and one at a time from 60% used.
 - `pace.mjs` spreads what is left of the week over the hours until the reset. A point costs (hours left) / (points left),
