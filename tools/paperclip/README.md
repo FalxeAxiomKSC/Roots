@@ -57,6 +57,8 @@ stands in front of `claude`:
 - It starts an agent only while the 5-hour limit is under 75% used and the week under 85%, which leaves the owner room.
 - Otherwise the wake waits and goes on by itself after the reset. No wake is lost.
 - At most three agents run together (`ROOTS_MAX_RUNNING`), and one at a time from 60% used.
+- The week is spread evenly over its seven days. From 2 points ahead of that pace agents work one at a time; from 10 points
+  ahead nothing starts until the week catches up. An even pace reaches 85% just as the week resets.
 - If the plan cannot be read, or an API key is set, nothing starts.
 - An agent woken for a task that still waits for another task is not started.
 

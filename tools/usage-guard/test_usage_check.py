@@ -42,5 +42,9 @@ class UsageCheck(unittest.TestCase):
     def test_missing_five_hour_window_is_unknown(self):
         self.assertEqual(run(None, 0.10)[1]["verdict"], "unknown")
 
+    def test_says_when_each_window_resets(self):
+        out = run(0.20, 0.30)[1]
+        self.assertEqual((out["resetsAt"], out["weekResetsAt"]), (1000, 2000))
+
 if __name__ == "__main__":
     unittest.main()

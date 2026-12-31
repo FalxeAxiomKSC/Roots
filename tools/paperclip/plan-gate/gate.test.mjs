@@ -25,8 +25,8 @@ appendFileSync('${dir}/ran', 'end\\n'); process.exit(Number(process.env.EXIT_WIT
 import { appendFileSync, readFileSync } from 'node:fs';
 appendFileSync('${dir}/reads', 'x'); process.stdout.write(readFileSync('${dir}/now', 'utf8'));
 `, { mode: 0o755 });
-  const now = (five, wk = week, resetsAt) =>
-    writeFileSync(join(dir, 'now'), JSON.stringify({ fiveHour: five, week: wk, resetsAt }));
+  const now = (five, wk = week, weekResetsAt) =>
+    writeFileSync(join(dir, 'now'), JSON.stringify({ fiveHour: five, week: wk, weekResetsAt }));
   now(fiveHour);
   mkdirSync(join(dir, 'state'));
   const env = {
@@ -154,4 +154,32 @@ test('when the plan cannot be read, waiting agents do not keep asking', async ()
   waiting.forEach((child) => child.kill());
   await Promise.all(waiting.map((child) => child.code));
   assert.equal(t.reads(), 1);
+});
+
+// Half-way through the week the even pace is 42%: half of the 85% the company may use.
+const halfWay = () => Date.now() / 1000 + 3.5 * 86_400;
+test('far ahead of the even weekly pace, a wake waits until the week catches up', async () => {
+  const t = setup();
+  t.now(0.1, 0.54, halfWay());
+  const child = t.run();
+  await wait(700);
+  assert.equal(t.ran(), '');
+  assert.match(child.said, /54% of the week is used, and an even pace is 4[23]%/);
+  t.now(0.1, 0.51, halfWay());
+  assert.equal(await child.code, 0);
+});
+test('a little ahead of the even weekly pace, agents work one at a time; on pace, together', async () => {
+  for (const [week, together] of [[0.47, false], [0.43, true]]) {
+    const t = setup({ workMs: 500 });
+    t.now(0.1, week, halfWay());
+    await Promise.all([t.run().code, t.run().code]);
+    assert.equal(/start hello\nstart hello/.test(t.ran()), together, `${week}`);
+  }
+});
+test('a week that has just begun, or whose reset is unknown or past, does not hold anyone', async () => {
+  for (const [week, reset] of [[0.05, Date.now() / 1000 + 6.99 * 86_400], [0.8, undefined], [0.8, 1000]]) {
+    const t = setup();
+    t.now(0.1, week, reset);
+    assert.equal(await t.run().code, 0);
+  }
 });

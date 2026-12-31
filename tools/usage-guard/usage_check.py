@@ -46,7 +46,8 @@ def main():
                    for name, value in used.items())
     print(json.dumps({"verdict": VERDICTS[code], "fiveHour": used.get("five_hour"),
                       "week": used.get("seven_day"),
-                      "resetsAt": windows.get("five_hour", {}).get("resetsAt")}))
+                      "resetsAt": windows.get("five_hour", {}).get("resetsAt"),
+                      "weekResetsAt": windows.get("seven_day", {}).get("resetsAt")}))
     return code
 
 
