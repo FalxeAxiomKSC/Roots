@@ -120,3 +120,13 @@ for (const [name, options] of [
     assert.ok(longest <= (options.most ?? 45), `waited ${longest} minutes`);
   });
 }
+test('when a limit is emptied early the pace starts over, so later use is not free; a wobble of a point changes nothing', () => {
+  const start = nextPace(null, { week: 0.6, weekResetsAt: 58 * HOUR }, 0);
+  const emptied = nextPace(start, { week: 0.1, weekResetsAt: 58 * HOUR }, HOUR);
+  assert.ok(aheadHours(nextPace(emptied, { week: 0.2, weekResetsAt: 58 * HOUR }, HOUR), HOUR) > 5);
+  const wobble = nextPace(nextPace(start, { week: 0.59, weekResetsAt: 58 * HOUR }, 0), { week: 0.6, weekResetsAt: 58 * HOUR }, 0);
+  assert.equal(aheadHours(wobble, 0), 0);
+  const before = nextWindowPace(null, { fiveHour: 0.5, resetsAt: 5 * HOUR }, 3 * HOUR);
+  const after = nextWindowPace(before, { fiveHour: 0, resetsAt: 5 * HOUR }, 3 * HOUR);
+  assert.ok(aheadHours(nextWindowPace(after, { fiveHour: 0.5, resetsAt: 5 * HOUR }, 3 * HOUR), 3 * HOUR) > WINDOW_HOLD);
+});
