@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
-import { mkdtempSync } from 'node:fs';
+import { once } from 'node:events';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReader, serve, createAlert } from './way-out.mjs';
+import { createReader, serve, createAlert, readSources } from './way-out.mjs';
+import { hostsIn } from './approved.mjs';
 
 const DAY = 86_400_000;
 function setup(answers = {}, folder = mkdtempSync(join(tmpdir(), 'out-'))) {
@@ -129,4 +131,28 @@ test('without an address no alert is sent, and a failed alert may be tried again
   const alert = createAlert({ url: 'https://push.example/x', send: async () => { tries++; return { ok: false, status: 500 }; } });
   assert.equal((await alert()).outcome, 'failed'); assert.equal((await alert()).outcome, 'failed');
   assert.equal(tries, 2);
+});
+
+test('a site the owner adds is read at once, without a restart, and a half-written list changes nothing', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'sites-')); const file = join(folder, 'sites.json');
+  const write = (text) => writeFileSync(file, text);
+  write(JSON.stringify({ sources: ['one.example'] }));
+  const sources = readSources(file);
+  const read = createReader({ sources, folder, visit: async () => ({ status: 200, body: 'hello' }), sleep: async () => {} });
+  assert.equal((await read('https://two.example/')).outcome, 'refused');
+  write(JSON.stringify({ sources: ['one.example', 'two.example'] }));
+  assert.equal((await read('https://two.example/')).outcome, 'page');
+  write('{"sources": ["one.ex');
+  assert.deepEqual(sources(), ['one.example', 'two.example']);
+});
+test('anyone inside can see which sites are open', async () => {
+  const server = serve({ open: [], read: async () => ({}), sources: () => ['one.example'] }).listen(0);
+  await once(server, 'listening');
+  const answer = await fetch(`http://127.0.0.1:${server.address().port}/sites`);
+  assert.deepEqual(await answer.json(), { sites: ['one.example'] });
+  server.close();
+});
+test('the sites named in an approved request are found, and nothing else', () => {
+  const found = hostsIn({ title: 'May we read www.Plants-Example.org?', summary: 'See https://data.example.edu/a/b.html and notes.md, gate.mjs; v1.2.3, e.g. this. Mail me@mail.example.com.', recommendedAction: 'Open www.plants-example.org.' });
+  assert.deepEqual(found, ['www.plants-example.org', 'data.example.edu']);
 });

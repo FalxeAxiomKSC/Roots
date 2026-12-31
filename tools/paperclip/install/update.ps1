@@ -9,6 +9,9 @@ $files = @(
   @('paperclip/plan-gate/pace.mjs', 'rules/paperclip/plan-gate/pace.mjs', '97aa04c7e5b099993a81ec9702e4599998a217dda41fecf30559e2b6ffcaeb4b'),
   @('paperclip/plan-gate/why.mjs', 'rules/paperclip/plan-gate/why.mjs', 'dcfa0e493b96dde58cd535daf02fb431fabf52234594333d0307902026679081'),
   @('paperclip/plan-gate/gate.mjs', 'rules/paperclip/plan-gate/gate.mjs', 'adc1aeb6fb710ae4911188f34d9c6c3f75d771159a82472e97eacdc758c61175'),
+  @('paperclip/way-out/way-out.mjs', 'rules/paperclip/way-out/way-out.mjs', '78deff4d5e01e82596ebf1c90455b1bfb8d4a04f4162571eff88bf6c7c547bcf'),
+  @('paperclip/way-out/approved.mjs', 'rules/paperclip/way-out/approved.mjs', '7cf871a1eccdaad458ea0a3543ad5ad90e7a73c99b2d1f603f6429500c1f250c'),
+  @('paperclip/install/sites.ps1', 'sites.ps1', '5834506d32e17e8406eaab37d8bf54c2610ca3e07e771e7a109dfb067fe2a202'),
   @('usage-guard/usage_check.py', 'rules/usage-guard/usage_check.py', 'a8de9728703de59268d06abee0f02de5182194adacc2ba8084e7c5d23e737222'),
   @('paperclip/install/compose.yml', 'compose.yml', '8d751425c10beaed52e341ac2ed4e4b4ce366d3db273225809955c9460347e6a'),
   @('paperclip/install/install.ps1', 'install.ps1', '4134b286c05a3a92b14cc85e9f4fd30953fdea34fc7136aa1e4a47f50cf76b84')

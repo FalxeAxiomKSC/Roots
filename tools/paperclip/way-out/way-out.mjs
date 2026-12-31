@@ -5,6 +5,7 @@
 //    about the company, and nothing an agent sends along goes with it.
 //  - GET /read?url=... reads one page of an approved site: slowly, with daily limits, obeying robots.txt,
 //    and leaving a site alone after any sign of refusal. Pages are kept, so no page is asked for twice.
+//  - GET /sites lists the approved sites. The owner's changes to that list count at once, without a restart.
 // Nothing here can be switched off by an agent: the lists are in a file only the owner can change.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -29,6 +30,18 @@ const ROBOT_CHECK = /captcha|cf-chl|unusual traffic|access denied|too many reque
 function save(file, value) {
   writeFileSync(`${file}.new`, JSON.stringify(value));
   renameSync(`${file}.new`, file);
+}
+
+// The approved sites as the owner's file has them right now. While the file is being written, the last good list holds.
+export function readSources(file) {
+  let good = [];
+  return () => {
+    try {
+      const { sources } = JSON.parse(readFileSync(file, 'utf8'));
+      if (Array.isArray(sources)) good = sources;
+    } catch { /* half written */ }
+    return good;
+  };
 }
 
 // The group for our own name counts if there is one, else the one for everybody.
@@ -71,7 +84,7 @@ export function createReader({ sources, folder, visit, now = Date.now, sleep = (
     let url;
     try { url = new URL(address); } catch { throw fail('refused', 'this is not a web address'); }
     if (url.protocol !== 'https:' || url.port || url.username || url.password) throw fail('refused', 'only plain https addresses are read');
-    if (!sources.includes(url.hostname)) throw fail('refused', `${url.hostname} is not an approved site; ask the owner`);
+    if (!(typeof sources === 'function' ? sources() : sources).includes(url.hostname)) throw fail('refused', `${url.hostname} is not an approved site; ask the owner`);
     url.hash = '';
     return url;
   }
@@ -172,11 +185,12 @@ export function createAlert({ url, send = fetch, now = Date.now, later = setTime
   };
 }
 
-export function serve({ open, read, alert, dial = (host, port) => connect(port, host) }) {
+export function serve({ open, read, alert, sources = () => [], dial = (host, port) => connect(port, host) }) {
   const server = http.createServer(async (request, response) => {
     const reply = (status, value) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
     if (request.method === 'POST' && request.url === '/alert' && alert) return reply(200, await alert());
-    if (request.method !== 'GET' || !request.url.startsWith('/read?')) return reply(403, { outcome: 'refused', why: 'only /read?url=... is offered here' });
+    if (request.method === 'GET' && request.url === '/sites') return reply(200, { sites: sources() });
+    if (request.method !== 'GET' || !request.url.startsWith('/read?')) return reply(403, { outcome: 'refused', why: 'only /read?url=... and /sites are offered here' });
     try {
       reply(200, await read(new URL(request.url, 'http://x').searchParams.get('url') || ''));
     } catch (error) {
@@ -195,9 +209,10 @@ export function serve({ open, read, alert, dial = (host, port) => connect(port, 
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { open, sources, company, alerts } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+  const { open, company, alerts } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+  const sources = readSources(process.argv[2]);
   const read = createReader({ sources, folder: process.argv[3], visit: visitSite });
-  serve({ open, read, alert: createAlert({ url: alerts }) }).listen(8118, () => console.log(`Way out: ${open.length} open hosts, ${sources.length} source sites. Phone alerts ${alerts ? 'on' : 'off'}.`));
+  serve({ open, read, sources, alert: createAlert({ url: alerts }) }).listen(8118, () => console.log(`Way out: ${open.length} open hosts, ${sources().length} source sites. Phone alerts ${alerts ? 'on' : 'off'}.`));
   // The company's own page has no other road in, because its network has no road out.
   if (company) createServer((near) => {
     const far = connect(company.port, company.host);

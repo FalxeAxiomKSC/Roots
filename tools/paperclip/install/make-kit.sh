@@ -9,7 +9,7 @@ node "$here/move-company/pack.mjs" "$export_dir" "$kit/start/company" "$product"
 for part in agents playbooks goals tasks; do cp "$export_dir/$part.jsonl" "$kit/start/export/"; done
 for part in plan-gate company-rules move-company way-out screens install company-review container-settings.json; do cp -r "$here/$part" "$kit/rules/paperclip/"; done
 cp -r "$here/../usage-guard" "$here/../file-locks" "$kit/rules/"
-cp "$here/install/compose.yml" "$here/install/install.ps1" "$here/install/preview.ps1" "$kit/"
+cp "$here/install/compose.yml" "$here/install/install.ps1" "$here/install/preview.ps1" "$here/install/sites.ps1" "$kit/"
 mkdir -p "$kit/.claude/skills/company-review"; cp "$here/company-review/SKILL.md" "$kit/.claude/skills/company-review/"; cp "$here/company-review/review.ps1" "$kit/"
 cp "$here/install/README.md" "$kit/START-HERE.md"
 for file in "$private"/*; do
