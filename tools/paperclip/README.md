@@ -57,8 +57,9 @@ stands in front of `claude`:
 - It starts an agent only while the 5-hour limit is under 75% used and the week under 85%, which leaves the owner room.
 - Otherwise the wake waits and goes on by itself after the reset. No wake is lost.
 - At most three agents run together (`ROOTS_MAX_RUNNING`), and one at a time from 60% used.
-- The week is spread evenly over its seven days. From 2 points ahead of that pace agents work one at a time; from 10 points
-  ahead nothing starts until the week catches up. An even pace reaches 85% just as the week resets.
+- `pace.mjs` spreads what is left of the week over the hours until the reset. A point costs (hours left) / (points left),
+  worked out anew at every reading. Up to 3 hours ahead of that, agents work together; then one at a time; from 5 hours
+  ahead nothing starts until time catches up. Unused hours are saved up, 15 at most, and the last 5 hours are free.
 - Paperclip hands its whole environment to every run. The gate takes out the secrets that sign keys and sign-ins.
 - If the plan cannot be read, or an API key is set, nothing starts.
 - An agent woken for a task that still waits for another task is not started.

@@ -158,26 +158,26 @@ test('when the plan cannot be read, waiting agents do not keep asking', async ()
   assert.equal(t.reads(), 1);
 });
 
-// Half-way through the week the even pace is 42%: half of the 85% the company may use.
-const halfWay = () => Date.now() / 1000 + 3.5 * 86_400;
-test('far ahead of the even weekly pace, a wake waits until the week catches up', async () => {
-  const t = setup();
-  t.now(0.1, 0.54, halfWay());
-  const child = t.run();
-  await wait(700);
-  assert.equal(t.ran(), '');
-  assert.match(child.said, /54% of the week is used, and an even pace is 4[23]%/);
-  t.now(0.1, 0.51, halfWay());
-  assert.equal(await child.code, 0);
-});
-test('a little ahead of the even weekly pace, agents work one at a time; on pace, together', async () => {
-  for (const [week, together] of [[0.47, false], [0.43, true]]) {
+// 45 hours to go and 30 points left: with 5 spare hours, a point has to last 1.3 hours.
+const reset = Date.now() / 1000 + 45 * 3600;
+for (const [points, said, together] of [[5, /ahead of its pace/, null], [3, /^$/, false], [1, /^$/, true]]) {
+  test(`${points} points used at once: ${together === null ? 'the next wake waits' : together ? 'agents work together' : 'one at a time'}`, async () => {
     const t = setup({ workMs: 500 });
-    t.now(0.1, week, halfWay());
-    await Promise.all([t.run().code, t.run().code]);
-    assert.equal(/start hello\nstart hello/.test(t.ran()), together, `${week}`);
-  }
-});
+    t.now(0.1, 0.55 - points / 100, reset);
+    assert.equal(await t.run().code, 0);
+    await wait(60);
+    t.now(0.1, 0.55, reset);
+    const two = [t.run(), t.run()];
+    if (together === null) {
+      await wait(700);
+      assert.equal(t.ran().match(/start/g).length, 1);
+      two.forEach((child) => child.kill());
+    }
+    await Promise.all(two.map((child) => child.code));
+    assert.match(two[0].said.replace(/.*other agents are working\n|.*being read\n/g, ''), said);
+    if (together !== null) assert.equal(/start hello\nstart hello/.test(t.ran()), together);
+  });
+}
 test('a week that has just begun, or whose reset is unknown or past, does not hold anyone', async () => {
   for (const [week, reset] of [[0.05, Date.now() / 1000 + 6.99 * 86_400], [0.8, undefined], [0.8, 1000]]) {
     const t = setup();

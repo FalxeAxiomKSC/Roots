@@ -33,8 +33,8 @@ Never run `docker compose down` with `-v` or `--volumes`: it deletes the company
 
 ## Updating
 
-`update.ps1` brings an installed company up to date and makes new secrets. Run it when no agent is working, or let it
-restart the ones that are. You sign in to Paperclip again afterwards.
+`update.ps1` brings an installed company up to date. If agents could see the secrets until then, it also makes new ones:
+Paperclip restarts, runs under way start again, and you sign in again. Otherwise nothing restarts.
 
 ## What protects what
 

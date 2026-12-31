@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { aheadHours, nextPace, WEEK_LIMIT } from './pace.mjs';
 
 const env = process.env;
 // Paperclip hands its whole environment to every run. With these an agent could pass for any other, so they stop here.
@@ -18,12 +19,9 @@ const READER = env.ROOTS_PLAN_READER
   ? [env.ROOTS_PLAN_READER]
   : ['python3', fileURLToPath(new URL('../../usage-guard/usage_check.py', import.meta.url))];
 const HOLD_FIVE_HOUR = 0.75; // no new work from here, so work under way can end below 90%
-const HOLD_WEEK = 0.85;
 const ONE_AT_A_TIME = 0.6;
-// The week's share is spread evenly over its seven days. This is how far ahead of that the week may run.
-const AHEAD_SLOWER = 0.02;
-const AHEAD_HOLD = 0.1;
-const WEEK_S = 7 * 86_400;
+const AHEAD_SLOWER = 3; // hours ahead of the week's pace: one at a time
+const AHEAD_HOLD = 5;
 const MAX_RUNNING = Number(env.ROOTS_MAX_RUNNING || 3);
 const RETRY_MS = 60_000; // after a reading that failed
 const FRESH_MS = Number(env.ROOTS_FRESH_MS || 5 * 60_000);
@@ -34,14 +32,22 @@ const args = process.argv.slice(2);
 const say = (text) => console.error(`[plan gate] ${text}`);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const planFile = join(STATE, 'plan.json');
+const paceFile = join(STATE, 'pace.json');
 
-function savedPlan() {
+function load(file) {
   try {
-    const plan = JSON.parse(readFileSync(planFile, 'utf8'));
-    return Date.now() - plan.at < (plan.failed ? RETRY_MS : FRESH_MS) ? plan : null;
+    return JSON.parse(readFileSync(file, 'utf8'));
   } catch {
     return null;
   }
+}
+function save(file, value) {
+  writeFileSync(`${file}.new`, JSON.stringify(value));
+  renameSync(`${file}.new`, file);
+}
+function savedPlan() {
+  const plan = load(planFile);
+  return plan && Date.now() - plan.at < (plan.failed ? RETRY_MS : FRESH_MS) ? plan : null;
 }
 
 // A lock is a file holding the owner's process id. A dead owner's lock is cleared.
@@ -85,8 +91,8 @@ async function readPlan() {
     if (again) return again;
     const plan = await askReader() || { failed: true };
     plan.at = Date.now();
-    writeFileSync(`${planFile}.new`, JSON.stringify(plan));
-    renameSync(`${planFile}.new`, planFile);
+    if (!plan.failed) save(paceFile, nextPace(load(paceFile), plan, plan.at / 1000));
+    save(planFile, plan);
     return plan;
   } finally {
     rmSync(reading, { force: true });
@@ -106,23 +112,14 @@ function takeSlot(max) {
 }
 process.on('exit', () => slot && rmSync(slot, { force: true }));
 
-// How much of the week an even pace would have used by now; null if that cannot be known.
-function evenPace({ weekResetsAt }) {
-  const left = weekResetsAt - Date.now() / 1000;
-  return left > 0 && left <= WEEK_S ? HOLD_WEEK * (1 - left / WEEK_S) : null;
-}
-
 async function whyWait() {
   const plan = await readPlan();
   if (plan.failed) return 'the plan cannot be read';
   if (plan.busy) return 'the plan is being read';
   if (plan.fiveHour >= HOLD_FIVE_HOUR) return `the 5-hour limit is ${Math.round(plan.fiveHour * 100)}% used`;
-  if (plan.week >= HOLD_WEEK) return `the weekly limit is ${Math.round(plan.week * 100)}% used`;
-  const pace = evenPace(plan);
-  const ahead = pace === null ? 0 : plan.week - pace;
-  if (ahead >= AHEAD_HOLD) {
-    return `${Math.round(plan.week * 100)}% of the week is used, and an even pace is ${Math.round(pace * 100)}%`;
-  }
+  if (plan.week >= WEEK_LIMIT) return `the weekly limit is ${Math.round(plan.week * 100)}% used`;
+  const ahead = aheadHours(load(paceFile), Date.now() / 1000);
+  if (ahead >= AHEAD_HOLD) return `the week is ${Math.round(ahead)} hours ahead of its pace`;
   return takeSlot(plan.fiveHour >= ONE_AT_A_TIME || ahead >= AHEAD_SLOWER ? 1 : MAX_RUNNING) ? null : 'other agents are working';
 }
 
