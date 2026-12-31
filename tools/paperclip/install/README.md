@@ -31,6 +31,11 @@ Never run `docker compose down` with `-v` or `--volumes`: it deletes the company
   `tailscale serve --bg 3100`, which prints an address. Add `PHONE_NAME=that-address-without-https` to `.env`, then
   `docker compose up -d`. Only your own devices can reach it.
 
+## Updating
+
+`update.ps1` brings an installed company up to date and makes new secrets. Run it when no agent is working, or let it
+restart the ones that are. You sign in to Paperclip again afterwards.
+
 ## What protects what
 
 - The container has no road to the internet except `way-out`, which connects only to the hosts under `open` in `sites.json`.
@@ -38,5 +43,7 @@ Never run `docker compose down` with `-v` or `--volumes`: it deletes the company
   obeying robots.txt, and resting for a day, then a week, then for good after a refusal.
 - Agents can read `/rules` but not change it. To change a rule or a site, edit the file in the kit folder; for `sites.json`
   then run `docker compose restart way-out`.
+- Agents do not receive the secrets that sign keys and sign-ins. They do run as the same user as Paperclip, so this stops
+  accidents, not an agent that goes looking.
 - Agents see the screens they build through a browser that has no network of its own.
 - Paperclip answers only on this PC, and on your own devices if you set up Tailscale.

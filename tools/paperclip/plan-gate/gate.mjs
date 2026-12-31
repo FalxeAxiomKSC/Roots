@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const env = process.env;
+// Paperclip hands its whole environment to every run. With these an agent could pass for any other, so they stop here.
+for (const name of ['BETTER_AUTH_SECRET', 'PAPERCLIP_AGENT_JWT_SECRET', 'PAPERCLIP_SECRETS_MASTER_KEY']) delete env[name];
 const CLAUDE = env.ROOTS_CLAUDE || 'claude';
 const STATE = env.ROOTS_STATE_DIR || join(homedir(), '.roots-plan-gate');
 // The program that prints how full the plan is, and what it is started with.

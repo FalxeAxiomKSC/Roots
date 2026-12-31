@@ -27,11 +27,13 @@ if (-not $Image) {
 }
 if (@(docker ps --format '{{.Names}}') -contains 'paperclip') { Run 'Stopping the old company' { docker stop paperclip } }
 
-if (-not (Test-Path .env)) {
+function New-Secret {
   $bytes = New-Object byte[] 32
   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-  $secret = -join ($bytes | ForEach-Object { $_.ToString('x2') })
-  $lines = "PAPERCLIP_IMAGE=$Image`nSECRET=$secret`n"
+  -join ($bytes | ForEach-Object { $_.ToString('x2') })
+}
+if (-not (Test-Path .env)) {
+  $lines = "PAPERCLIP_IMAGE=$Image`nAUTH_SECRET=$(New-Secret)`nAGENT_SECRET=$(New-Secret)`n"
   if ($PhoneName) { $lines += "PHONE_NAME=$PhoneName`n" }
   [IO.File]::WriteAllText((Join-Path $PSScriptRoot '.env'), $lines)
 }

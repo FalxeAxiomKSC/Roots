@@ -59,6 +59,7 @@ stands in front of `claude`:
 - At most three agents run together (`ROOTS_MAX_RUNNING`), and one at a time from 60% used.
 - The week is spread evenly over its seven days. From 2 points ahead of that pace agents work one at a time; from 10 points
   ahead nothing starts until the week catches up. An even pace reaches 85% just as the week resets.
+- Paperclip hands its whole environment to every run. The gate takes out the secrets that sign keys and sign-ins.
 - If the plan cannot be read, or an API key is set, nothing starts.
 - An agent woken for a task that still waits for another task is not started.
 

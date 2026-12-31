@@ -15,6 +15,7 @@ function setup({ fiveHour = 0.1, week = 0.2, reader = true, workMs = 0 } = {}) {
   const claude = join(dir, 'claude.mjs');
   writeFileSync(claude, `#!/usr/bin/env node
 import { appendFileSync } from 'node:fs';
+if (process.env.SHOW_ENV) console.log(JSON.stringify(process.env));
 let text = ''; if (process.argv.includes('-p')) for await (const part of process.stdin) text += part;
 appendFileSync('${dir}/ran', 'start ' + text + '\\n');
 await new Promise((done) => setTimeout(done, ${workMs}));
@@ -23,7 +24,7 @@ appendFileSync('${dir}/ran', 'end\\n'); process.exit(Number(process.env.EXIT_WIT
   const readerFile = join(dir, 'reader.mjs');
   writeFileSync(readerFile, `#!/usr/bin/env node
 import { appendFileSync, readFileSync } from 'node:fs';
-appendFileSync('${dir}/reads', 'x'); process.stdout.write(readFileSync('${dir}/now', 'utf8'));
+appendFileSync('${dir}/reads', 'x'); appendFileSync('${dir}/reader-env', JSON.stringify(process.env)); process.stdout.write(readFileSync('${dir}/now', 'utf8'));
 `, { mode: 0o755 });
   const now = (five, wk = week, weekResetsAt) =>
     writeFileSync(join(dir, 'now'), JSON.stringify({ fiveHour: five, week: wk, weekResetsAt }));
@@ -44,7 +45,8 @@ appendFileSync('${dir}/reads', 'x'); process.stdout.write(readFileSync('${dir}/n
   };
   const ran = () => (existsSync(join(dir, 'ran')) ? readFileSync(join(dir, 'ran'), 'utf8') : '');
   const reads = () => (existsSync(join(dir, 'reads')) ? readFileSync(join(dir, 'reads'), 'utf8').length : 0);
-  return { run, ran, reads, now };
+  const readerSaw = () => readFileSync(join(dir, 'reader-env'), 'utf8');
+  return { run, ran, reads, now, readerSaw };
 }
 
 test('with room, claude runs with its input and its exit code comes back', async () => {
@@ -182,4 +184,16 @@ test('a week that has just begun, or whose reset is unknown or past, does not ho
     t.now(0.1, week, reset);
     assert.equal(await t.run().code, 0);
   }
+});
+
+test("neither claude nor the plan reader receives the server's secrets, and the agent keeps its own key", async () => {
+  const t = setup();
+  const secrets = { BETTER_AUTH_SECRET: 'hidden-1', PAPERCLIP_AGENT_JWT_SECRET: 'hidden-2', PAPERCLIP_SECRETS_MASTER_KEY: 'hidden-3' };
+  for (const args of [['-p'], ['--version']]) {
+    const child = t.run(args, { ...secrets, PAPERCLIP_API_KEY: 'own-key', SHOW_ENV: '1' });
+    assert.equal(await child.code, 0);
+    assert.match(child.out, /own-key/);
+    assert.doesNotMatch(child.out, /hidden/);
+  }
+  assert.doesNotMatch(t.readerSaw(), /hidden/);
 });

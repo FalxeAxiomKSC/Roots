@@ -13,8 +13,8 @@ x-paperclip: &paperclip
     PAPERCLIP_ALLOWED_HOSTNAMES: ${PHONE_NAME:-localhost} # the PC's private Tailscale name, to open Paperclip on a phone
     PAPERCLIP_DEPLOYMENT_EXPOSURE: private
     PAPERCLIP_TELEMETRY_DISABLED: "1"
-    BETTER_AUTH_SECRET: ${SECRET:?set SECRET in .env}
-    PAPERCLIP_AGENT_JWT_SECRET: ${SECRET}
+    BETTER_AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env} # signs the owner's sign-in
+    PAPERCLIP_AGENT_JWT_SECRET: ${AGENT_SECRET:?set AGENT_SECRET in .env} # signs the agents' keys
     HTTPS_PROXY: http://way-out:8118
     HTTP_PROXY: http://way-out:8118
     NO_PROXY: localhost,127.0.0.1
