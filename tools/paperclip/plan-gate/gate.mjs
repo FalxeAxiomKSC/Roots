@@ -50,21 +50,28 @@ function savedPlan() {
   return plan && Date.now() - plan.at < (plan.failed ? RETRY_MS : FRESH_MS) ? plan : null;
 }
 
-// A lock is a file holding the owner's process id. A dead owner's lock is cleared.
+// When a process started, in ticks since the machine did; null if there is no such process.
+function startOf(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+  } catch {
+    return null;
+  }
+}
+// A lock is a file naming its owner: process id and start. The id alone is not enough, because after a restart of the
+// container the same ids are given out again, and a lock from before would look alive for ever.
 function lock(file) {
   try {
-    writeFileSync(file, String(process.pid), { flag: 'wx' });
+    writeFileSync(file, `${process.pid} ${startOf(process.pid)}`, { flag: 'wx' });
     return true;
   } catch {
     try {
-      const owner = Number(readFileSync(file, 'utf8'));
+      const [owner, start] = readFileSync(file, 'utf8').split(' ');
       // An empty file belongs to a process that is writing it right now, unless it is old.
       if (!owner && Date.now() - statSync(file).mtimeMs < 5_000) return false;
-      if (owner) process.kill(owner, 0);
-      else rmSync(file, { force: true });
-    } catch (error) {
-      if (error.code === 'ESRCH') rmSync(file, { force: true });
-    }
+      if (!owner || !start || startOf(owner) !== start) rmSync(file, { force: true });
+    } catch { /* its owner has just removed it */ }
     return false;
   }
 }

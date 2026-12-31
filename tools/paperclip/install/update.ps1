@@ -1,5 +1,5 @@
-# Brings an installed company up to date. If agents could see the secrets until now, it also makes new ones; only then
-# Paperclip restarts, and a run that was under way starts again.
+# Brings an installed company up to date and says why agents were waiting. If agents could see the secrets until now, it
+# also makes new ones. Paperclip restarts only if it has to; a run that was under way then starts again.
 param([Parameter(Mandatory = $true)][string]$From, [string]$Kit = 'E:\roots-kit')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -7,7 +7,8 @@ Set-Location $Kit
 
 $files = @(
   @('paperclip/plan-gate/pace.mjs', 'rules/paperclip/plan-gate/pace.mjs', '97aa04c7e5b099993a81ec9702e4599998a217dda41fecf30559e2b6ffcaeb4b'),
-  @('paperclip/plan-gate/gate.mjs', 'rules/paperclip/plan-gate/gate.mjs', '37763374e45fd958125501dfb9d36e1e22070fd8bf9ce1af4b9563ce934935bf'),
+  @('paperclip/plan-gate/why.mjs', 'rules/paperclip/plan-gate/why.mjs', 'dcfa0e493b96dde58cd535daf02fb431fabf52234594333d0307902026679081'),
+  @('paperclip/plan-gate/gate.mjs', 'rules/paperclip/plan-gate/gate.mjs', 'adc1aeb6fb710ae4911188f34d9c6c3f75d771159a82472e97eacdc758c61175'),
   @('usage-guard/usage_check.py', 'rules/usage-guard/usage_check.py', 'a8de9728703de59268d06abee0f02de5182194adacc2ba8084e7c5d23e737222'),
   @('paperclip/install/compose.yml', 'compose.yml', '8d751425c10beaed52e341ac2ed4e4b4ce366d3db273225809955c9460347e6a'),
   @('paperclip/install/install.ps1', 'install.ps1', '4134b286c05a3a92b14cc85e9f4fd30953fdea34fc7136aa1e4a47f50cf76b84')
@@ -34,9 +35,14 @@ if ($leaked) {
   $settings += "AUTH_SECRET=$(New-Secret)", "AGENT_SECRET=$(New-Secret)"
   [IO.File]::WriteAllText((Join-Path $Kit '.env'), ($settings -join "`n") + "`n")
 }
+# Gates from before this change can wait for ever behind a marker that a restart left behind.
+$stuck = -not (Select-String -Path $gate -Pattern 'startOf' -Quiet)
 foreach ($file in $files) { Move-Item "$($file[1]).new" $file[1] -Force }
 
+Write-Host "`nBefore the update:"
+docker compose exec -T -u node paperclip node /rules/paperclip/plan-gate/why.mjs
 docker compose up -d
+if ($stuck -and -not $leaked) { docker compose restart paperclip }
 if ($LASTEXITCODE -ne 0) { throw 'Paperclip did not start again. Send Claude the lines above.' }
 foreach ($try in 1..60) {
   Start-Sleep -Seconds 2
@@ -48,4 +54,5 @@ if (-not $up) { throw 'Paperclip does not answer yet. Wait a minute and open htt
 $seen = "$(docker compose exec -T -u node paperclip sh -c 'ROOTS_CLAUDE=env node /rules/paperclip/plan-gate/gate.mjs | grep -cE ^BETTER_AUTH_SECRET=\|^PAPERCLIP_AGENT_JWT_SECRET=')".Trim()
 if ($seen -ne '0') { throw "Agents may still receive the secrets (answer: $seen). Send Claude this line." }
 if ($leaked) { Write-Host "`nDone. Both secrets are new, and agents do not receive them. Sign in to Paperclip again." -ForegroundColor Green }
+elseif ($stuck) { Write-Host "`nDone. Paperclip has restarted, and agents do not receive the secrets." -ForegroundColor Green }
 else { Write-Host "`nDone. Agents do not receive the secrets, and nothing had to restart." -ForegroundColor Green }

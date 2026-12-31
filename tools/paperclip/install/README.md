@@ -36,6 +36,8 @@ Never run `docker compose down` with `-v` or `--volumes`: it deletes the company
 `update.ps1` brings an installed company up to date. If agents could see the secrets until then, it also makes new ones:
 Paperclip restarts, runs under way start again, and you sign in again. Otherwise nothing restarts.
 
+To see why agents wait: `docker compose exec -u node paperclip node /rules/paperclip/plan-gate/why.mjs`.
+
 ## What protects what
 
 - The container has no road to the internet except `way-out`, which connects only to the hosts under `open` in `sites.json`.

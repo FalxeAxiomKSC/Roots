@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,7 +46,8 @@ appendFileSync('${dir}/reads', 'x'); appendFileSync('${dir}/reader-env', JSON.st
   const ran = () => (existsSync(join(dir, 'ran')) ? readFileSync(join(dir, 'ran'), 'utf8') : '');
   const reads = () => (existsSync(join(dir, 'reads')) ? readFileSync(join(dir, 'reads'), 'utf8').length : 0);
   const readerSaw = () => readFileSync(join(dir, 'reader-env'), 'utf8');
-  return { run, ran, reads, now, readerSaw };
+  const leave = (name, text) => writeFileSync(join(dir, 'state', name), text);
+  return { run, ran, reads, now, readerSaw, leave, state: join(dir, 'state') };
 }
 
 test('with room, claude runs with its input and its exit code comes back', async () => {
@@ -196,4 +197,27 @@ test("neither claude nor the plan reader receives the server's secrets, and the 
     assert.doesNotMatch(child.out, /hidden/);
   }
   assert.doesNotMatch(t.readerSaw(), /hidden/);
+});
+
+// After a restart process numbers begin again, so an old marker can name a process that is alive but never took it.
+for (const [form, text] of [['number', `${process.pid}`], ['number and start', `${process.pid} 1`]]) {
+  test(`markers left by a restart do not hold anyone back (${form})`, async () => {
+    const t = setup();
+    for (const name of ['slot-0', 'slot-1', 'slot-2', 'reading.lock']) t.leave(name, text);
+    const child = t.run();
+    const late = setTimeout(() => child.kill('SIGKILL'), 3000);
+    assert.equal(await child.code, 0, child.said);
+    clearTimeout(late);
+  });
+}
+test('why.mjs tells left-over markers from agents at work', async () => {
+  const t = setup({ workMs: 1500 });
+  const child = t.run();
+  await wait(700);
+  t.leave('slot-1', `${process.pid}`);
+  const told = spawnSync(process.execPath, [new URL('./why.mjs', import.meta.url).pathname], { env: { ROOTS_STATE_DIR: t.state }, encoding: 'utf8' }).stdout;
+  assert.match(told, /5-hour limit 10%, week 20%/);
+  assert.match(told, /Places taken by agents at work: 1/);
+  assert.match(told, /Places blocked by left-over markers: 1/);
+  await child.code;
 });
