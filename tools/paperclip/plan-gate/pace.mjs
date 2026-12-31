@@ -3,7 +3,7 @@
 // Times are in seconds.
 export const WEEK_LIMIT = 0.85;
 const HOUR = 3600;
-const SPARE_HOURS = 5; // done one 5-hour window early, so that a full window at the end strands nothing
+const SPARE_HOURS = 1; // reach the limit just before the reset, with room for a late reading or a slow start
 const MOST_SAVED = 15; // hours; what a quiet night leaves can be used at full speed the next day
 const MOST_AHEAD = 10; // hours; a burst by the owner must not stop the agents for days
 

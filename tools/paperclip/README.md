@@ -59,7 +59,8 @@ stands in front of `claude`:
 - At most three agents run together (`ROOTS_MAX_RUNNING`), and one at a time from 60% used.
 - `pace.mjs` spreads what is left of the week over the hours until the reset. A point costs (hours left) / (points left),
   worked out anew at every reading. Up to 3 hours ahead of that, agents work together; then one at a time; from 5 hours
-  ahead nothing starts until time catches up. Unused hours are saved up, 15 at most, and the last 5 hours are free.
+  ahead nothing starts until time catches up. Unused hours are saved up, 15 at most, and the last hour is free.
+  The aim is to reach the limit just before the reset.
 - Paperclip hands its whole environment to every run. The gate takes out the secrets that sign keys and sign-ins.
 - If the plan cannot be read, or an API key is set, nothing starts.
 - An agent woken for a task that still waits for another task is not started.

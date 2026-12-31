@@ -158,7 +158,7 @@ test('when the plan cannot be read, waiting agents do not keep asking', async ()
   assert.equal(t.reads(), 1);
 });
 
-// 45 hours to go and 30 points left: with 5 spare hours, a point has to last 1.3 hours.
+// 45 hours to go and 30 points left: with 1 spare hour, a point has to last 1.5 hours.
 const reset = Date.now() / 1000 + 45 * 3600;
 for (const [points, said, together] of [[5, /ahead of its pace/, null], [3, /^$/, false], [1, /^$/, true]]) {
   test(`${points} points used at once: ${together === null ? 'the next wake waits' : together ? 'agents work together' : 'one at a time'}`, async () => {

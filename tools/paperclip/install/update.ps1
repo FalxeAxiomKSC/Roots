@@ -6,7 +6,7 @@ $ProgressPreference = 'SilentlyContinue'
 Set-Location $Kit
 
 $files = @(
-  @('paperclip/plan-gate/pace.mjs', 'rules/paperclip/plan-gate/pace.mjs', '6384db0d9d232b1179dee67062f2a7ce5fc286c94f6277036e43399f60206d1d'),
+  @('paperclip/plan-gate/pace.mjs', 'rules/paperclip/plan-gate/pace.mjs', '97aa04c7e5b099993a81ec9702e4599998a217dda41fecf30559e2b6ffcaeb4b'),
   @('paperclip/plan-gate/gate.mjs', 'rules/paperclip/plan-gate/gate.mjs', '37763374e45fd958125501dfb9d36e1e22070fd8bf9ce1af4b9563ce934935bf'),
   @('usage-guard/usage_check.py', 'rules/usage-guard/usage_check.py', 'a8de9728703de59268d06abee0f02de5182194adacc2ba8084e7c5d23e737222'),
   @('paperclip/install/compose.yml', 'compose.yml', '8d751425c10beaed52e341ac2ed4e4b4ce366d3db273225809955c9460347e6a'),
