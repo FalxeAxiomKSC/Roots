@@ -38,6 +38,9 @@ Paperclip restarts, runs under way start again, and you sign in again. Otherwise
 
 To see why agents wait: `docker compose exec -u node paperclip node /rules/paperclip/plan-gate/why.mjs`.
 
+`preview.ps1` opens a version the agents have saved in the browser, with its own database and away from their work.
+`preview-parts.txt` beside it lists the files that fill that database.
+
 ## What protects what
 
 - The container has no road to the internet except `way-out`, which connects only to the hosts under `open` in `sites.json`.
