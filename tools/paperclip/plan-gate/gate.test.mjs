@@ -26,8 +26,8 @@ appendFileSync('${dir}/ran', 'end\\n'); process.exit(Number(process.env.EXIT_WIT
 import { appendFileSync, readFileSync } from 'node:fs';
 appendFileSync('${dir}/reads', 'x'); appendFileSync('${dir}/reader-env', JSON.stringify(process.env)); process.stdout.write(readFileSync('${dir}/now', 'utf8'));
 `, { mode: 0o755 });
-  const now = (five, wk = week, weekResetsAt) =>
-    writeFileSync(join(dir, 'now'), JSON.stringify({ fiveHour: five, week: wk, weekResetsAt }));
+  const now = (five, wk = week, weekResetsAt, resetsAt) =>
+    writeFileSync(join(dir, 'now'), JSON.stringify({ fiveHour: five, week: wk, weekResetsAt, resetsAt }));
   now(fiveHour);
   mkdirSync(join(dir, 'state'));
   const env = {
@@ -179,6 +179,23 @@ for (const [points, said, together] of [[5, /ahead of its pace/, null], [3, /^$/
     if (together !== null) assert.equal(/start hello\nstart hello/.test(t.ran()), together);
   });
 }
+// 3 hours of the window to go and 40 points left to 75%: a point has to last about 4 minutes.
+for (const [points, said, together] of [[10, /5-hour limit is \d+ minutes ahead of its pace/, null], [5, /^$/, false], [1, /^$/, true]]) {
+  test(`${points} points of the 5-hour window used at once: ${together === null ? 'the next wake waits' : together ? 'agents work together' : 'one at a time'}`, async () => {
+    const t = setup({ workMs: 500 }); const now = Date.now() / 1000;
+    writeFileSync(join(t.state, 'window-pace.json'), JSON.stringify({ used: 0.35 - points / 100, resetsAt: now + 3 * 3600, earnedAt: now }));
+    t.now(0.35, 0.2, undefined, now + 3 * 3600);
+    const two = [t.run(), t.run()];
+    if (together === null) {
+      await wait(700);
+      assert.equal(t.ran(), '');
+      two.forEach((child) => child.kill());
+    }
+    await Promise.all(two.map((child) => child.code));
+    assert.match(two[0].said.replace(/.*other agents are working\n|.*being read\n/g, ''), said);
+    if (together !== null) assert.equal(/start hello\nstart hello/.test(t.ran()), together);
+  });
+}
 test('a week that has just begun, or whose reset is unknown or past, does not hold anyone', async () => {
   for (const [week, reset] of [[0.05, Date.now() / 1000 + 6.99 * 86_400], [0.8, undefined], [0.8, 1000]]) {
     const t = setup();
@@ -217,6 +234,7 @@ test('why.mjs tells left-over markers from agents at work', async () => {
   t.leave('slot-1', `${process.pid}`);
   const told = spawnSync(process.execPath, [new URL('./why.mjs', import.meta.url).pathname], { env: { ROOTS_STATE_DIR: t.state }, encoding: 'utf8' }).stdout;
   assert.match(told, /5-hour limit 10%, week 20%/);
+  assert.match(told, /Minutes ahead of the 5-hour window's pace: 0 /);
   assert.match(told, /Places taken by agents at work: 1/);
   assert.match(told, /Places blocked by left-over markers: 1/);
   await child.code;

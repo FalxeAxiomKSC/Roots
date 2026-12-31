@@ -48,7 +48,7 @@ const commands = {
     console.log(`COMPANY at ${day(now)} UTC, last 24 hours`);
     console.log(`  Agents: ${count(s.agents, 'status')}\n  Tasks: ${count(s.tasks.filter((t) => !['done', 'cancelled'].includes(t.status)), 'status')}; finished ${s.tasks.filter((t) => t.status === 'done' && now - t.completedAt < 864e5).length}`);
     console.log(`  Runs: ${count(s.runs.filter((x) => now - x.createdAt < 864e5), 'status')}`);
-    if (s.plan) console.log(`  Plan: 5-hour ${Math.round(s.plan.fiveHour * 100)}%, week ${Math.round(s.plan.week * 100)}%, ${s.plan.daysLeft.toFixed(1)} days left, ${s.plan.ahead ? `${s.plan.ahead.toFixed(1)} hours ahead of` : `${s.plan.saved.toFixed(1)} hours behind`} its pace`);
+    if (s.plan) console.log(`  Plan: 5-hour ${Math.round(s.plan.fiveHour * 100)}%, week ${Math.round(s.plan.week * 100)}%, ${s.plan.daysLeft.toFixed(1)} days left, ${s.plan.ahead ? `${s.plan.ahead.toFixed(1)} hours ahead of` : `${s.plan.saved.toFixed(1)} hours behind`} its pace; 5-hour window ${Math.round(s.plan.windowAhead * 60)} minutes ahead`);
     console.log(`\nFINDINGS (${r.findings.length})`);
     for (const f of r.findings) console.log(`  [${['', 'small', 'medium', 'URGENT'][f.level]}${r.fresh.includes(f) ? ', new' : ''}] ${f.id}\n      ${redact(f.text)}\n      measure: ${f.metric} = ${f.value}`);
     for (const line of r.blind) console.log(`  [BLIND] ${line}`);

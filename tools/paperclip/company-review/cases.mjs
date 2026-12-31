@@ -26,7 +26,7 @@ export function healthy() {
     runs: ['Lead', 'Maker One', 'Maker Two', 'Checker'].flatMap((name, i) => [run(`r${i}a`, name), run(`r${i}b`, name)]),
     approvals: [], routines: [{ title: 'Morning round', agent: 'Lead', enabled: true, nextRunAt: NOW + 5 * HOUR }],
     goals: [{ title: 'Goal A', status: 'active', open: 3 }],
-    plan: { fiveHour: 0.2, week: 0.4, at: ago(0.05), ahead: 1, saved: 0, daysLeft: 3 },
+    plan: { fiveHour: 0.2, week: 0.4, at: ago(0.05), ahead: 1, windowAhead: 0, saved: 0, daysLeft: 3 },
   };
 }
 
@@ -46,6 +46,9 @@ export const CASES = [
   ['waiting-with-room', 'an agent waits at the gate although the plan has room',
     (s) => runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }),
     (s) => { runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }); s.plan.fiveHour = 0.8; }],
+  ['waiting-with-room', 'an agent waits although the 5-hour window is on its pace',
+    (s) => { runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }); s.plan.windowAhead = 0.1; },
+    (s) => { runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }); s.plan.windowAhead = 0.4; }],
   ['long-run', 'a run goes on for hours',
     (s) => runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(4), finishedAt: null }), (s) => runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null })],
   ['review-queue', 'work waits long for a review',

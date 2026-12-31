@@ -61,6 +61,8 @@ stands in front of `claude`:
   worked out anew at every reading. Up to 3 hours ahead of that, agents work together; then one at a time; from 5 hours
   ahead nothing starts until time catches up. Unused hours are saved up, 15 at most, and the last hour is free.
   The aim is to reach the limit just before the reset.
+- The 5-hour window is paced the same way, up to 75%: from 15 minutes ahead one at a time, from 30 minutes ahead nothing
+  starts. The slower of the two paces counts.
 - Paperclip hands its whole environment to every run. The gate takes out the secrets that sign keys and sign-ins.
 - If the plan cannot be read, or an API key is set, nothing starts.
 - An agent woken for a task that still waits for another task is not started.

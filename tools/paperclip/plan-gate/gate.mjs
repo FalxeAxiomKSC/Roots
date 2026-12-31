@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aheadHours, nextPace, WEEK_LIMIT } from './pace.mjs';
+import { aheadHours, nextPace, nextWindowPace, WEEK_LIMIT, WINDOW_HOLD, WINDOW_LIMIT, WINDOW_SLOWER } from './pace.mjs';
 
 const env = process.env;
 // Paperclip hands its whole environment to every run. With these an agent could pass for any other, so they stop here.
@@ -18,7 +18,6 @@ const STATE = env.ROOTS_STATE_DIR || join(homedir(), '.roots-plan-gate');
 const READER = env.ROOTS_PLAN_READER
   ? [env.ROOTS_PLAN_READER]
   : ['python3', fileURLToPath(new URL('../../usage-guard/usage_check.py', import.meta.url))];
-const HOLD_FIVE_HOUR = 0.75; // no new work from here, so work under way can end below 90%
 const ONE_AT_A_TIME = 0.6;
 const AHEAD_SLOWER = 3; // hours ahead of the week's pace: one at a time
 const AHEAD_HOLD = 5;
@@ -33,6 +32,7 @@ const say = (text) => console.error(`[plan gate] ${text}`);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const planFile = join(STATE, 'plan.json');
 const paceFile = join(STATE, 'pace.json');
+const windowFile = join(STATE, 'window-pace.json');
 
 function load(file) {
   try {
@@ -98,7 +98,10 @@ async function readPlan() {
     if (again) return again;
     const plan = await askReader() || { failed: true };
     plan.at = Date.now();
-    if (!plan.failed) save(paceFile, nextPace(load(paceFile), plan, plan.at / 1000));
+    if (!plan.failed) {
+      save(paceFile, nextPace(load(paceFile), plan, plan.at / 1000));
+      save(windowFile, nextWindowPace(load(windowFile), plan, plan.at / 1000));
+    }
     save(planFile, plan);
     return plan;
   } finally {
@@ -123,11 +126,13 @@ async function whyWait() {
   const plan = await readPlan();
   if (plan.failed) return 'the plan cannot be read';
   if (plan.busy) return 'the plan is being read';
-  if (plan.fiveHour >= HOLD_FIVE_HOUR) return `the 5-hour limit is ${Math.round(plan.fiveHour * 100)}% used`;
+  if (plan.fiveHour >= WINDOW_LIMIT) return `the 5-hour limit is ${Math.round(plan.fiveHour * 100)}% used`;
   if (plan.week >= WEEK_LIMIT) return `the weekly limit is ${Math.round(plan.week * 100)}% used`;
   const ahead = aheadHours(load(paceFile), Date.now() / 1000);
   if (ahead >= AHEAD_HOLD) return `the week is ${Math.round(ahead)} hours ahead of its pace`;
-  return takeSlot(plan.fiveHour >= ONE_AT_A_TIME || ahead >= AHEAD_SLOWER ? 1 : MAX_RUNNING) ? null : 'other agents are working';
+  const early = aheadHours(load(windowFile), Date.now() / 1000);
+  if (early >= WINDOW_HOLD) return `the 5-hour limit is ${Math.round(early * 60)} minutes ahead of its pace`;
+  return takeSlot(plan.fiveHour >= ONE_AT_A_TIME || ahead >= AHEAD_SLOWER || early >= WINDOW_SLOWER ? 1 : MAX_RUNNING) ? null : 'other agents are working';
 }
 
 // Paperclip wakes an agent when a blocked task is given to it. That would use the plan for nothing.

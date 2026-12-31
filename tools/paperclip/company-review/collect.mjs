@@ -39,9 +39,9 @@ function readPlan(home, now) {
   const json = (name) => { try { return JSON.parse(readFileSync(`${home}/.roots-plan-gate/${name}`, 'utf8')); } catch { return null; } };
   const plan = json('plan.json');
   if (!plan || plan.failed) return null;
-  const earned = json('pace.json')?.earnedAt;
-  const ahead = earned ? (earned * 1000 - now) / HOUR : 0;
-  return { fiveHour: plan.fiveHour, week: plan.week, at: plan.at, ahead: Math.max(0, ahead), saved: Math.max(0, -ahead), daysLeft: (plan.weekResetsAt * 1000 - now) / HOUR / 24 };
+  const aheadOf = (name) => { const earned = json(name)?.earnedAt; return earned ? (earned * 1000 - now) / HOUR : 0; };
+  const ahead = aheadOf('pace.json');
+  return { fiveHour: plan.fiveHour, week: plan.week, at: plan.at, ahead: Math.max(0, ahead), windowAhead: Math.max(0, aheadOf('window-pace.json')), saved: Math.max(0, -ahead), daysLeft: (plan.weekResetsAt * 1000 - now) / HOUR / 24 };
 }
 
 export function connect() {

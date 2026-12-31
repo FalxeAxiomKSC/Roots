@@ -4,7 +4,7 @@ const OPEN = ['todo', 'in_progress', 'in_review', 'blocked'];
 const sum = (list, value) => list.reduce((total, item) => total + value(item), 0);
 const group = (list, key) => Map.groupBy(list, key);
 const hours = (s, then) => (s.now - then) / HOUR;
-const holding = ({ plan: p }) => !p || p.fiveHour >= 0.6 || p.week >= 0.85 || p.ahead >= 3;
+const holding = ({ plan: p }) => !p || p.fiveHour >= 0.6 || p.week >= 0.85 || p.ahead >= 3 || p.windowAhead >= 0.25;
 
 const recent = (s, then) => then && hours(s, then) <= s.hours;
 const runsOf = (s) => s.runs.filter((r) => recent(s, r.createdAt));

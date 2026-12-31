@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CASES, NOW, ago, healthy } from './cases.mjs';
 import { check, measure } from './checks.mjs';
-import { decide, health, look, miss, newLedger, propose } from './ledger.mjs';
+import { decide, health, look, miss, newLedger, propose, VERSION } from './ledger.mjs';
 import { redact } from './collect.mjs';
 
 const HOUR = 3600_000;
@@ -68,7 +68,7 @@ test('the skill notices when it should be better itself', () => {
   const quiet = newLedger(); look(quiet, healthy());
   assert.deepEqual(health(quiet, NOW).notes, []);
   const say = (fill) => { const l = newLedger(); fill(l); return health(l, NOW).notes.join('\n'); };
-  const change = (more) => ({ id: 'C', finding: 'loops:T-1', check: 'loops', version: 1, at: NOW, status: 'done', ...more });
+  const change = (more) => ({ id: 'C', finding: 'loops:T-1', check: 'loops', version: VERSION, at: NOW, status: 'done', ...more });
   assert.match(say((l) => { for (let i = 0; i < 5; i++) l.changes.push(change({ result: i ? 'no effect' : 'worked' })); }), /predictions/);
   assert.match(say((l) => { for (let i = 0; i < 3; i++) l.changes.push(change({ status: 'refused' })); }), /loops.*refused/);
   assert.match(say((l) => miss(l, 'agents hung for a day', NOW)), /missed/);

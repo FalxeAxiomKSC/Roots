@@ -42,7 +42,7 @@ To see why agents wait: `docker compose exec -u node paperclip node /rules/paper
 `preview-parts.txt` beside it lists the files that fill that database.
 
 `company-review` is a skill for a Claude session opened in the kit's folder: it finds bottlenecks, proposes changes, measures
-whether they helped, and says when it should be better itself. `update.ps1` brings it once; `-Review` replaces it.
+whether they helped, and says when it should be better itself. `update.ps1` renews its scripts until you change them; `-Review` replaces them anyway.
 
 ## What protects what
 
