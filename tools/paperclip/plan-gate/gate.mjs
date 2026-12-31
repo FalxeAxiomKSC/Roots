@@ -7,7 +7,8 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSyn
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aheadHours, nextPace, nextWindowPace, WINDOW_HOLD, WINDOW_LIMIT, WINDOW_SLOWER } from './pace.mjs';
+import { readLimits, STANDARD } from './limits.mjs';
+import { aheadHours, nextPace, nextWindowPace, WINDOW_HOLD, WINDOW_SLOWER } from './pace.mjs';
 import { readRuns, runCosts, splitUse } from './share.mjs';
 
 const env = process.env;
@@ -91,7 +92,7 @@ const askReader = () => new Promise((done) => {
 });
 
 // Notes this reading, and divides the week between the agents and the owner with the readings of the last two weeks.
-async function divide({ week, weekResetsAt, at }) {
+async function divide({ week, weekResetsAt, at }, limits) {
   const now = at / 1000;
   let readings = [];
   try {
@@ -99,7 +100,7 @@ async function divide({ week, weekResetsAt, at }) {
       .filter((r) => r.at > now - 14 * 86_400 && r.at < now).sort((a, b) => a.at - b.at);
   } catch { /* the first one */ }
   const reading = { at: now, week, weekResetsAt };
-  if (!Number.isFinite(weekResetsAt)) return splitUse([reading], null);
+  if (!Number.isFinite(weekResetsAt)) return splitUse([reading], null, limits);
   appendFileSync(readingsFile, `${JSON.stringify(reading)}\n`);
   const working = readdirSync(STATE).filter((name) => /^slot-\d+$/.test(name)).flatMap((name) => {
     try {
@@ -108,9 +109,9 @@ async function divide({ week, weekResetsAt, at }) {
     } catch { return []; }
   });
   try {
-    return splitUse([...readings, reading], runCosts(await readRuns(), working, now));
+    return splitUse([...readings, reading], runCosts(await readRuns(), working, now), limits);
   } catch (error) {
-    return { ...splitUse([reading], null), unread: error.message };
+    return { ...splitUse([reading], null, limits), unread: error.message };
   }
 }
 
@@ -125,7 +126,8 @@ async function readPlan() {
     const plan = await askReader() || { failed: true };
     plan.at = Date.now();
     if (!plan.failed) {
-      Object.assign(plan, await divide(plan));
+      const limits = readLimits();
+      Object.assign(plan, await divide(plan, limits), { windowLimit: limits.window, limitsFrom: limits.source });
       save(paceFile, nextPace(load(paceFile), plan, plan.at / 1000));
       save(windowFile, nextWindowPace(load(windowFile), plan, plan.at / 1000));
     }
@@ -154,7 +156,7 @@ async function whyWait() {
   const percent = (part) => `${Math.round(part * 100)}%`;
   if (plan.failed) return 'the plan cannot be read';
   if (plan.busy) return 'the plan is being read';
-  if (plan.fiveHour >= WINDOW_LIMIT) return `the 5-hour limit is ${Math.round(plan.fiveHour * 100)}% used`;
+  if (plan.fiveHour >= (plan.windowLimit ?? STANDARD.window)) return `the 5-hour limit is ${Math.round(plan.fiveHour * 100)}% used`;
   if (plan.agents >= plan.limit) return `the agents' share of the week is used: ${percent(plan.agents)} of ${percent(plan.limit)}, with everyone's use at ${percent(plan.week)}`;
   const ahead = aheadHours(load(paceFile), Date.now() / 1000);
   if (ahead >= AHEAD_HOLD) return `the week is ${Math.round(ahead)} hours ahead of its pace`;

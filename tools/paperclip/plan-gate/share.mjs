@@ -4,9 +4,8 @@
 // Until such a stretch is known, all use counts as the agents' own. Times are in seconds.
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { STANDARD } from './limits.mjs';
 
-export const AGENTS_LIMIT = 0.85; // of the week; the other 15 points are the owner's, and for runs that end a little late
-export const TOTAL_LIMIT = 0.95; // for everyone together
 const HOUR = 3600;
 const LEAST = 0.04; // a shorter stretch says too little
 // Readings are whole points. Right after another reading a new point was only just reached; after a gap nearly one more may
@@ -43,14 +42,14 @@ function pointsPerCost(all, runs) {
   return least;
 }
 
-export function splitUse(readings, runs) {
+export function splitUse(readings, runs, limits = STANDARD) {
   const all = weeks(readings); const week = all.at(-1); const [first] = week; const now = week.at(-1);
   const perCost = runs?.length ? pointsPerCost(all, runs) : null;
-  if (perCost === null) return { agents: now.week, owner: 0, limit: AGENTS_LIMIT, perCost };
+  if (perCost === null) return { agents: now.week, owner: 0, limit: limits.agents, perCost };
   const since = Math.max(0, now.week - first.week);
   const agents = first.week + Math.min(since, perCost * spent(runs, first.at, now.at));
   const owner = now.week - agents;
-  return { agents, owner, limit: Math.min(AGENTS_LIMIT, TOTAL_LIMIT - owner), perCost };
+  return { agents, owner, limit: Math.min(limits.agents, limits.total - owner), perCost };
 }
 
 // rows: finished runs, oldest first. Claude reports the running total of a session, so what came before is taken off.

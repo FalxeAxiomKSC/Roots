@@ -50,6 +50,9 @@ export const CASES = [
     (s) => { // the same number of runs, lost with another agent's in the same moments: the container was restarted
       for (const who of ['Maker One', 'Maker Two']) runs(s, who, 3, { status: 'failed', error: 'process_lost' }).forEach((r, i) => { r.finishedAt = ago(3 - i) + (who === 'Maker Two' ? 20_000 : 0); });
     }],
+  ['waiting-with-room', 'an agent waits although the 5-hour stop the owner set is not reached',
+    (s) => { runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }); Object.assign(s.plan, { fiveHour: 0.45, windowLimit: 0.5 }); },
+    (s) => { runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }); Object.assign(s.plan, { fiveHour: 0.55, windowLimit: 0.5 }); }],
   ['waiting-with-room', 'an agent waits at the gate although the plan has room',
     (s) => runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }),
     (s) => { runs(s, 'Maker One', 1, { status: 'running', startedAt: ago(2), finishedAt: null, logBytes: 300 }); s.plan.fiveHour = 0.8; }],

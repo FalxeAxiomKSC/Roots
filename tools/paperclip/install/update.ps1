@@ -1,8 +1,10 @@
 # The one command for every change to the company: double-click update.cmd, or run update.ps1.
 # It fetches the newest version, tests it inside the company's own container beside the one in use, and switches only
 # if everything passes. If the company is not well afterwards, it puts the old version back by itself.
+# What is the owner's own is never touched: the handbook, plan-shares.json (the limits set in the usage panel), sites.json
+# apart from its first opening, and .env.
 #   -Force installs again although nothing is new; -Review also replaces a review skill that was improved here.
-param([string]$Kit = $PSScriptRoot, [string]$Branch = 'claude/keen-faraday-lb2k7z', [string]$Zip = '', [switch]$Force, [switch]$Review)
+param([string]$Kit = $PSScriptRoot, [string]$Branch = 'claude/keen-faraday-lb2k7z', [string]$Zip = '', [string]$Page = 'http://localhost:3100', [switch]$Force, [switch]$Review)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Set-Location $Kit
@@ -58,7 +60,7 @@ $leaked = -not (Select-String -Path $gate -Pattern 'BETTER_AUTH_SECRET' -Quiet) 
 # Gates from before that change can wait for ever behind a marker that a restart left behind.
 $stuck = -not (Select-String -Path $gate -Pattern 'startOf' -Quiet)
 # The review skill may have been improved here. Then it stays, unless -Review asks for the new one.
-$shipped = 'B5F733F8C0714F42FD9488F847AC297A65C84F20EE95176924F94CB2F277A00B', '9AFEE89590E0'
+$shipped = 'B5F733F8C0714F42FD9488F847AC297A65C84F20EE95176924F94CB2F277A00B', '9AFEE89590E0', 'EEA93FB2BBC769D1'
 $own = $false
 if (Test-Path "$skill/checks.mjs") {
   if ($have) { $own = $have.skill -ne (Get-Mark $skill) }
@@ -68,7 +70,8 @@ if ($Review) { $own = $false }
 
 $null = New-Item -ItemType Directory -Force $old, '.claude/skills/company-review'
 $scripts = 'install.ps1', 'preview.ps1', 'update.ps1', 'update.cmd'
-$kept = @('compose.yml', 'sites.json', '.env', 'review.ps1') + $scripts | Where-Object { Test-Path $_ }
+$touched = @('compose.yml', 'sites.json', '.env', 'review.ps1', '.claude/skills/company-review/SKILL.md') + $scripts
+$kept = @($touched | Where-Object { Test-Path $_ })
 Copy-Item $kept $old
 Copy-Item 'rules/paperclip', 'rules/usage-guard' $old -Recurse
 $oldReader = (Get-FileHash $reader).Hash
@@ -76,7 +79,7 @@ $composeChanged = (Get-FileHash 'compose.yml').Hash -ne (Get-FileHash "$next/pap
 
 function Test-Company {
   foreach ($try in 1..60) {
-    try { $null = Invoke-WebRequest 'http://localhost:3100/api/health' -UseBasicParsing -TimeoutSec 5; break } catch { if ($try -eq 60) { return 'Paperclip does not answer' } }
+    try { $null = Invoke-WebRequest "$Page/api/health" -UseBasicParsing -TimeoutSec 5; break } catch { if ($try -eq 60) { return 'Paperclip does not answer' } }
     Start-Sleep -Seconds 2
   }
   $sites = "$(docker compose exec -T -u node paperclip curl -s --noproxy '*' --max-time 10 http://way-out:8118/sites)"
@@ -128,7 +131,15 @@ if ($wrong) {
   Step "Putting the old version back, because: $wrong"
   Copy-Item "$old/paperclip", "$old/usage-guard" 'rules' -Recurse -Force
   # Written into the same files, because Docker holds on to the file it was given.
-  foreach ($name in $kept) { [IO.File]::WriteAllBytes((Join-Path $Kit $name), [IO.File]::ReadAllBytes((Join-Path $old $name))) }
+  foreach ($name in $kept) { [IO.File]::WriteAllBytes((Join-Path $Kit $name), [IO.File]::ReadAllBytes((Join-Path $old (Split-Path $name -Leaf)))) }
+  # What only the new version had goes away again.
+  foreach ($name in $touched) { if ($kept -notcontains $name -and (Test-Path $name)) { Remove-Item $name } }
+  foreach ($folder in 'paperclip', 'usage-guard') {
+    foreach ($file in Get-ChildItem "rules/$folder" -Recurse -File) {
+      $within = $file.FullName.Substring((Get-Item "rules/$folder").FullName.Length)
+      if (-not (Test-Path ("$old/$folder" + $within))) { Remove-Item $file.FullName }
+    }
+  }
   Remove-Item $next -Recurse -Force
   Start-Company $false $true
   $still = Test-Company

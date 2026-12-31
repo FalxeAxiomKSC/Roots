@@ -282,3 +282,28 @@ test('why.mjs tells left-over markers from agents at work', async () => {
   assert.match(told, /Places blocked by left-over markers: 1/);
   await child.code;
 });
+
+// The owner's own numbers, from the file the usage panel writes.
+const shares = (t, week, fiveHour, total = 95) => {
+  const file = join(t.state, 'shares.json');
+  writeFileSync(file, JSON.stringify({ total, shares: { roots: { week, fiveHour } } }));
+  return { ROOTS_SHARES: file };
+};
+for (const [name, five, week, set, said] of [
+  ['the week set below what is used', 0.1, 0.4, [35, 75], /share of the week is used: 40% of 35%/],
+  ['the 5-hour stop set below what is used', 0.4, 0.1, [85, 40], /5-hour limit is 40% used/],
+]) {
+  test(`${name}: nothing starts until the owner gives more`, async () => {
+    const t = setup({ fiveHour: five, week });
+    const child = t.run(['-p'], shares(t, ...set));
+    await wait(700);
+    assert.equal(t.ran(), '');
+    assert.match(child.said, said);
+    shares(t, 85, 75);
+    assert.equal(await child.code, 0);
+  });
+}
+test('the owner can give more than the standard', async () => {
+  const t = setup({ fiveHour: 0.8, week: 0.88 });
+  assert.equal(await t.run(['-p'], shares(t, 90, 90)).code, 0);
+});

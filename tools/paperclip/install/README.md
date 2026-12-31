@@ -33,8 +33,10 @@ Never run `docker compose down` with `-v` or `--volumes`: it deletes the company
 
 ## Updating
 
-`update.ps1` brings an installed company up to date. If agents could see the secrets until then, it also makes new ones:
-Paperclip restarts, runs under way start again, and you sign in again. Otherwise nothing restarts.
+`update.cmd` is the one command for every change: it fetches the newest version, tests it inside the company's own container,
+switches, and puts the old version back if the company is not well afterwards. It never touches the handbook, `.env`, the
+limits you set (`rules/plan-shares.json`) or the sites you closed. Changes made to other tools on this PC are replaced, so
+send them to the source first; a review skill improved here stays unless you add `-Review`.
 
 To see why agents wait: `docker compose exec -u node paperclip node /rules/paperclip/plan-gate/why.mjs`.
 
@@ -42,7 +44,7 @@ To see why agents wait: `docker compose exec -u node paperclip node /rules/paper
 `preview-parts.txt` beside it lists the files that fill that database.
 
 `company-review` is a skill for a Claude session opened in the kit's folder: it finds bottlenecks, proposes changes, measures
-whether they helped, and says when it should be better itself. `update.ps1` renews its scripts until you change them; `-Review` replaces them anyway.
+whether they helped, and says when it should be better itself.
 
 ## What protects what
 

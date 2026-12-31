@@ -29,6 +29,8 @@ else {
   if (plan.perCost) console.log(`Of the week the agents used ${percent(plan.agents)} and may use ${percent(plan.limit)}; the owner used about ${percent(plan.owner)}.`);
   else if (!plan.failed) console.log('Not known yet: how much of the week the owner used. Until then all of it counts as the agents\' own.' + (plan.unread ? ` What each run used cannot be read: ${plan.unread}` : ''));
 }
+const from = { owner: 'set by the owner', standard: 'the standard, nothing is set', damaged: 'the standard, because plan-shares.json makes no sense' };
+if (plan?.limitsFrom) console.log(`Limits: ${from[plan.limitsFrom]}. In the 5-hour window agents start until ${percent(plan.windowLimit)}.`);
 console.log(`Hours ahead of the week's pace: ${aheadHours(json('pace.json'), Date.now() / 1000).toFixed(1)} (one at a time from 3, waiting from 5)`);
 console.log(`Minutes ahead of the 5-hour window's pace: ${Math.round(aheadHours(json('window-pace.json'), Date.now() / 1000) * 60)} (one at a time from ${WINDOW_SLOWER * 60}, waiting from ${WINDOW_HOLD * 60})`);
 console.log(`Agents started by Paperclip: ${gates.length}`);
