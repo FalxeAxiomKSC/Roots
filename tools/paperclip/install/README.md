@@ -41,6 +41,9 @@ To see why agents wait: `docker compose exec -u node paperclip node /rules/paper
 `preview.ps1` opens a version the agents have saved in the browser, with its own database and away from their work.
 `preview-parts.txt` beside it lists the files that fill that database.
 
+`company-review` is a skill for a Claude session opened in the kit's folder: it finds bottlenecks, proposes changes, measures
+whether they helped, and says when it should be better itself. `update.ps1` brings it once; `-Review` replaces it.
+
 ## What protects what
 
 - The container has no road to the internet except `way-out`, which connects only to the hosts under `open` in `sites.json`.

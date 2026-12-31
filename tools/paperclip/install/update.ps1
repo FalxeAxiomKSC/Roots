@@ -1,6 +1,6 @@
 # Brings an installed company up to date and says why agents were waiting. If agents could see the secrets until now, it
 # also makes new ones. Paperclip restarts only if it has to; a run that was under way then starts again.
-param([Parameter(Mandatory = $true)][string]$From, [string]$Kit = 'E:\roots-kit')
+param([Parameter(Mandatory = $true)][string]$From, [string]$Kit = 'E:\roots-kit', [switch]$Review)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Set-Location $Kit
@@ -13,7 +13,20 @@ $files = @(
   @('paperclip/install/compose.yml', 'compose.yml', '8d751425c10beaed52e341ac2ed4e4b4ce366d3db273225809955c9460347e6a'),
   @('paperclip/install/install.ps1', 'install.ps1', '4134b286c05a3a92b14cc85e9f4fd30953fdea34fc7136aa1e4a47f50cf76b84')
 )
+# The review skill may have been improved here since, so it is only brought when it is missing, or asked for with -Review.
+if ($Review -or -not (Test-Path 'rules/paperclip/company-review/review.mjs')) {
+  $files += @(
+    @('paperclip/company-review/SKILL.md', '.claude/skills/company-review/SKILL.md', 'bf16520dddcec9477f8b2f6aa9b1fcece99956d4bb221645a43e2b269eebbfdc'),
+    @('paperclip/company-review/review.ps1', 'review.ps1', '540fd1dc06595c7258d8684c18af2350cb6650f3274b2e9b8c326a0cf4893ffb'),
+    @('paperclip/company-review/review.mjs', 'rules/paperclip/company-review/review.mjs', '0274f13214661b7892bffdaaefe25493f1bdba3d4866c538b0fd847943df1d9f'),
+    @('paperclip/company-review/checks.mjs', 'rules/paperclip/company-review/checks.mjs', 'b5f733f8c0714f42fd9488f847ac297a65c84f20ee95176924f94cb2f277a00b'),
+    @('paperclip/company-review/ledger.mjs', 'rules/paperclip/company-review/ledger.mjs', '6f61ebfa813aa3c5a8b1d59ed332f98dbdf8b4e9816c791ca6379480e8f24498'),
+    @('paperclip/company-review/collect.mjs', 'rules/paperclip/company-review/collect.mjs', '84e6bae836f9a6d59f761996dace826b2b0411d4fec8e15cb03edd4a9b162f28'),
+    @('paperclip/company-review/cases.mjs', 'rules/paperclip/company-review/cases.mjs', '4f02e5e2581ffc73f375339dc3fef0421c60a93e7273ae21dabc1d3182dff241')
+  )
+}
 foreach ($file in $files) {
+  $null = New-Item -ItemType Directory -Force (Join-Path $Kit (Split-Path $file[1]))
   Invoke-WebRequest "$From/$($file[0])" -OutFile "$($file[1]).new" -UseBasicParsing
   if ((Get-FileHash "$($file[1]).new").Hash -ne $file[2]) { throw "$($file[0]) did not arrive intact. Nothing was changed." }
 }
