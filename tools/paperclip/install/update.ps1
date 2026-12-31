@@ -9,9 +9,7 @@ $files = @(
   @('paperclip/plan-gate/pace.mjs', 'rules/paperclip/plan-gate/pace.mjs', '97aa04c7e5b099993a81ec9702e4599998a217dda41fecf30559e2b6ffcaeb4b'),
   @('paperclip/plan-gate/why.mjs', 'rules/paperclip/plan-gate/why.mjs', 'dcfa0e493b96dde58cd535daf02fb431fabf52234594333d0307902026679081'),
   @('paperclip/plan-gate/gate.mjs', 'rules/paperclip/plan-gate/gate.mjs', 'adc1aeb6fb710ae4911188f34d9c6c3f75d771159a82472e97eacdc758c61175'),
-  @('paperclip/way-out/way-out.mjs', 'rules/paperclip/way-out/way-out.mjs', '78deff4d5e01e82596ebf1c90455b1bfb8d4a04f4162571eff88bf6c7c547bcf'),
-  @('paperclip/way-out/approved.mjs', 'rules/paperclip/way-out/approved.mjs', '7cf871a1eccdaad458ea0a3543ad5ad90e7a73c99b2d1f603f6429500c1f250c'),
-  @('paperclip/install/sites.ps1', 'sites.ps1', '5834506d32e17e8406eaab37d8bf54c2610ca3e07e771e7a109dfb067fe2a202'),
+  @('paperclip/way-out/way-out.mjs', 'rules/paperclip/way-out/way-out.mjs', '2d3b19deb61dfd83b02fa10274e50342adcd9bfdb0de38e948f30cae53900f4f'),
   @('usage-guard/usage_check.py', 'rules/usage-guard/usage_check.py', 'a8de9728703de59268d06abee0f02de5182194adacc2ba8084e7c5d23e737222'),
   @('paperclip/install/compose.yml', 'compose.yml', '8d751425c10beaed52e341ac2ed4e4b4ce366d3db273225809955c9460347e6a'),
   @('paperclip/install/install.ps1', 'install.ps1', '4134b286c05a3a92b14cc85e9f4fd30953fdea34fc7136aa1e4a47f50cf76b84')
@@ -53,12 +51,27 @@ if ($leaked) {
 }
 # Gates from before this change can wait for ever behind a marker that a restart left behind.
 $stuck = -not (Select-String -Path $gate -Pattern 'startOf' -Quiet)
+$reader = 'rules/paperclip/way-out/way-out.mjs'
+$oldReader = (Get-FileHash $reader).Hash
 foreach ($file in $files) { Move-Item "$($file[1]).new" $file[1] -Force }
+
+# Websites no longer wait for approval. A list that already has "blocked" was opened before, and is left as the owner has it.
+$sites = Join-Path $Kit 'sites.json'
+$list = [IO.File]::ReadAllText($sites) | ConvertFrom-Json
+$opening = $list.PSObject.Properties.Name -notcontains 'blocked'
+if ($opening) {
+  Copy-Item $sites "$sites.before" -Force
+  $list.sources = @('*')
+  $list | Add-Member -NotePropertyName blocked -NotePropertyValue @()
+  [IO.File]::WriteAllText($sites, ($list | ConvertTo-Json -Depth 5) + "`n")
+  foreach ($old in 'sites.ps1', 'rules/paperclip/way-out/approved.mjs') { if (Test-Path $old) { Remove-Item $old } }
+}
 
 Write-Host "`nBefore the update:"
 docker compose exec -T -u node paperclip node /rules/paperclip/plan-gate/why.mjs
 docker compose up -d
 if ($stuck -and -not $leaked) { docker compose restart paperclip }
+if ($LASTEXITCODE -eq 0 -and (Get-FileHash $reader).Hash -ne $oldReader) { docker compose restart way-out }
 if ($LASTEXITCODE -ne 0) { throw 'Paperclip did not start again. Send Claude the lines above.' }
 foreach ($try in 1..60) {
   Start-Sleep -Seconds 2
@@ -66,9 +79,14 @@ foreach ($try in 1..60) {
 }
 if (-not $up) { throw 'Paperclip does not answer yet. Wait a minute and open http://localhost:3100.' }
 
+# Asked of the reader itself, so that this is what it does and not only what the file says.
+$now = "$(docker compose exec -T -u node paperclip curl -s --noproxy '*' --max-time 10 http://way-out:8118/sites)"
+if ($opening -and $now -notmatch '"sites":\["\*"\]') { throw "The reader did not open (answer: $now). Send Claude this line." }
+
 # Starts "env" exactly as an agent would be started, and counts the secrets it was given.
 $seen = "$(docker compose exec -T -u node paperclip sh -c 'ROOTS_CLAUDE=env node /rules/paperclip/plan-gate/gate.mjs | grep -cE ^BETTER_AUTH_SECRET=\|^PAPERCLIP_AGENT_JWT_SECRET=')".Trim()
 if ($seen -ne '0') { throw "Agents may still receive the secrets (answer: $seen). Send Claude this line." }
+if ($opening) { Write-Host "`nAgents can now read any public website, at the same slow pace and daily limits. No approval is needed." }
 if ($leaked) { Write-Host "`nDone. Both secrets are new, and agents do not receive them. Sign in to Paperclip again." -ForegroundColor Green }
 elseif ($stuck) { Write-Host "`nDone. Paperclip has restarted, and agents do not receive the secrets." -ForegroundColor Green }
-else { Write-Host "`nDone. Agents do not receive the secrets, and nothing had to restart." -ForegroundColor Green }
+else { Write-Host "`nDone. Agents do not receive the secrets, and Paperclip did not have to restart." -ForegroundColor Green }

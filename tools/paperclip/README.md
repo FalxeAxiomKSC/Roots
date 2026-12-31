@@ -84,7 +84,7 @@ This makes a new company in a new Paperclip. It is separate from "Order of work"
   the approved patches applied, findings, saved pages, resting sites, and old messages as a record.
 - `move-company/move.mjs load` brings over agents with their souls and heartbeats, goals, all tasks with their links and
   reviewers, and wake times. Everything arrives asleep. `move.mjs start` wakes it, after the owner approves by a link.
-- `way-out/` is the container's only road out: a short list of hosts, and slow, limited reading of approved websites.
+- `way-out/` is the container's only road out: a short list of hosts, and slow, limited reading of public websites.
 - `screens/see.mjs` lets agents see the pages they build, through a browser service without a network.
 - `install/` puts it all together. `make-kit.sh` makes the folder for the PC, `install.ps1` installs it there; the guide is
   `install/README.md`.

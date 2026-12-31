@@ -44,16 +44,15 @@ To see why agents wait: `docker compose exec -u node paperclip node /rules/paper
 `company-review` is a skill for a Claude session opened in the kit's folder: it finds bottlenecks, proposes changes, measures
 whether they helped, and says when it should be better itself. `update.ps1` brings it once; `-Review` replaces it.
 
-Approving a website in Paperclip records your answer; `sites.ps1` puts it into effect at once, after asking you about each site.
-It also opens (`-Add`) or closes (`-Remove`) a site you name.
-
 ## What protects what
 
 - The container has no road to the internet except `way-out`, which connects only to the hosts under `open` in `sites.json`.
-- Websites under `sources` are read only through `way-out`: 15 seconds apart, at most 40 visits a site and 100 in all a day,
-  obeying robots.txt, and resting for a day, then a week, then for good after a refusal.
-- Agents can read `/rules` but not change it. To change a rule, edit the file in the kit folder; for a site use `sites.ps1`.
-  Other changes to `sites.json` need `docker compose restart way-out`.
+- Agents may read any public website without asking, but only through `way-out`: 15 seconds apart, at most 40 visits a site
+  and 100 in all a day, obeying robots.txt, and resting for a day, then a week, then for good after a refusal. It reads nothing
+  on this PC or your home network, and sends no address that is very long or holds what looks like a key.
+- To close a site, put its exact name under `blocked` in `sites.json`. To allow only some, name them under `sources` instead of
+  `*`. Both count at once; other changes to that file need `docker compose restart way-out`.
+- Agents can read `/rules` but not change it. To change a rule, edit the file in the kit folder.
 - Agents do not receive the secrets that sign keys and sign-ins. They do run as the same user as Paperclip, so this stops
   accidents, not an agent that goes looking.
 - Agents see the screens they build through a browser that has no network of its own.

@@ -5,8 +5,7 @@ import { once } from 'node:events';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReader, serve, createAlert, readSources } from './way-out.mjs';
-import { hostsIn } from './approved.mjs';
+import { createReader, serve, createAlert, isPublic, readSources, visitSite } from './way-out.mjs';
 
 const DAY = 86_400_000;
 function setup(answers = {}, folder = mkdtempSync(join(tmpdir(), 'out-'))) {
@@ -146,13 +145,33 @@ test('a site the owner adds is read at once, without a restart, and a half-writt
   assert.deepEqual(sources(), ['one.example', 'two.example']);
 });
 test('anyone inside can see which sites are open', async () => {
-  const server = serve({ open: [], read: async () => ({}), sources: () => ['one.example'] }).listen(0);
+  const server = serve({ open: [], read: async () => ({}), sources: () => ['one.example'], blocked: () => ['two.example'] }).listen(0);
   await once(server, 'listening');
   const answer = await fetch(`http://127.0.0.1:${server.address().port}/sites`);
-  assert.deepEqual(await answer.json(), { sites: ['one.example'] });
+  assert.deepEqual(await answer.json(), { sites: ['one.example'], blocked: ['two.example'] });
   server.close();
 });
-test('the sites named in an approved request are found, and nothing else', () => {
-  const found = hostsIn({ title: 'May we read www.Plants-Example.org?', summary: 'See https://data.example.edu/a/b.html and notes.md, gate.mjs; v1.2.3, e.g. this. Mail me@mail.example.com.', recommendedAction: 'Open www.plants-example.org.' });
-  assert.deepEqual(found, ['www.plants-example.org', 'data.example.edu']);
+test('with "*" any public site may be read, at the same pace and limits, except those the owner closed', async () => {
+  const t = setup(); const read = createReader({ sources: ['*'], blocked: ['closed.example'], folder: t.folder, now: () => t.clock.now, sleep: async (ms) => { t.clock.now += ms; }, visit: async (url) => { t.visits.push({ url, at: t.clock.now }); return { status: url.endsWith('/robots.txt') ? 404 : 200, body: 'x' }; } });
+  assert.equal(await code(read('https://anywhere.example/a')), 'page');
+  assert.equal(await code(read('https://closed.example/a')), 'refused');
+  const [first, second] = t.visits; assert.ok(second.at - first.at >= 15_000);
+  for (let i = 0; i < 60; i++) await read(page(i, 'busy.example'));
+  assert.equal(await code(read(page(99, 'busy.example'))), 'later');
+  for (let i = 0; i < 60; i++) await read(page(i, `site${i}.example`));
+  assert.equal(t.visits.length, 100);
+});
+test('what looks like a key, or is far too long, is never sent in an address', async () => {
+  const t = setup(); const read = createReader({ sources: ['*'], folder: t.folder, visit: async () => { throw new Error('visited'); } });
+  for (const secret of ['sk-ant-oat01-abcdefghijkl', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln', 'a'.repeat(1500)]) {
+    for (const url of [`https://any.example/?q=${secret}`, `https://any.example/${secret}`]) assert.equal(await code(read(url)), 'refused');
+  }
+  assert.equal(await code(read(`https://any.example/?q=${encodeURIComponent('sk-ant-oat01-abc').replace(/-/g, '%2D')}defghijkl`)), 'refused');
+});
+test('nothing on this machine or the home network can be read, by name, by number or by a name that points there', async () => {
+  for (const ip of ['127.0.0.1', '10.0.0.5', '172.18.0.2', '192.168.1.1', '169.254.169.254', '100.100.1.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:192.168.1.1', '224.0.0.1']) assert.equal(isPublic(ip), false, ip);
+  for (const ip of ['8.8.8.8', '172.32.0.1', '2606:4700::1111']) assert.equal(isPublic(ip), true, ip);
+  const t = setup(); const read = createReader({ sources: ['*'], folder: t.folder, visit: async () => { throw new Error('visited'); } });
+  for (const url of ['https://127.0.0.1/', 'https://192.168.1.1/', 'https://[::1]/', 'https://paperclip/', 'https://localhost/', 'https://host.docker.internal/', 'https://router.local/', 'https://2130706433/', 'https://localhost./', 'https://plants.example./']) assert.equal(await code(read(url)), 'refused', url);
+  await assert.rejects(visitSite('https://sneaky.example/', (name, options, done) => done(null, [{ address: '192.168.1.1', family: 4 }])), (error) => error.outcome === 'refused');
 });
